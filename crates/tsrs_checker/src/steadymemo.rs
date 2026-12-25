@@ -86,6 +86,10 @@ enum Event {
     Deeper,
     ActiveMapper,
 }
+/// Within this many recordings an evaluation is not recorded. A type that recurses until its 5,000,000 instantiations are
+/// used up can nest a million evaluations, and the stack has room for not much more than those.
+const MAX_NESTED_RECORDINGS: u32 = 32;
+
 const EVENTS: usize = Event::ActiveMapper as usize + 1;
 const EVENT_NAMES: [&str; EVENTS] = [
     "hits",
@@ -375,9 +379,14 @@ impl Checker {
         if let Some(answer) = self.use_steady_entry(kind, key) {
             return answer;
         }
+        if self.steady_memo.recording >= MAX_NESTED_RECORDINGS {
+            return evaluate(self);
+        }
         self.evaluate_for_steady_memo(kind, key, evaluate)
     }
 
+    /// Not inlined: its frame is larger than those of the evaluation.
+    #[inline(never)]
     fn evaluate_for_steady_memo(
         &mut self,
         kind: SteadyKind,
