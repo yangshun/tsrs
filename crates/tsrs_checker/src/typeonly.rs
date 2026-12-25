@@ -25,6 +25,8 @@
 //! function or a file with a loop is evaluated as in Go (`NodeFlags::HasLoop`). Any other call is checked in full before
 //! the next statement of its file, or before the first if the file is not being checked yet: its arguments can ask for the
 //! return type of a function that has a loop.
+//!
+//! Errors that Go throws away can differ too (`note_discarded_error`).
 
 use crate::*;
 use std::rc::Rc;
@@ -293,6 +295,61 @@ impl Checker {
             inner = outer;
         }
         false
+    }
+
+    /// An error is thrown away if it is found while the text of an error is made inside the text of another error
+    /// (`MAX_SERIALIZATION_LEVEL`). What was computed is kept, so in Go nothing reports it later. Which errors that
+    /// happens to depends on what was computed before, and so on the order of the files, on the checker that has them
+    /// and on the arguments that were left out.
+    #[cold]
+    pub(crate) fn note_discarded_error(&mut self, error: P<Diagnostic>) {
+        if let Some(file) = error.file()
+            && self.checking_file != Some(file)
+            && !self.source_file_links.get(file).type_checked.get()
+        {
+            self.discarded_errors.push(error);
+        }
+    }
+
+    /// Before the check of `file`: has it find the errors again that were thrown away while another file was checked, as
+    /// if `file` were the first one. The results on the way from the statement to the place of the error are dropped.
+    #[cold]
+    pub(crate) fn forget_discarded_errors(&mut self, file: P<SourceFile>) {
+        let (here, elsewhere) = std::mem::take(&mut self.discarded_errors)
+            .into_iter()
+            .partition::<Vec<_>, _>(|error| error.file() == Some(file));
+        self.discarded_errors = elsewhere;
+        if here.is_empty() {
+            return;
+        }
+        let reported = self.file_diagnostics_so_far(file);
+        for error in here {
+            // The same error can have been found again, perhaps with other types in its text.
+            let Some(range) = error.loc().filter(|&range| {
+                !reported.iter().any(|r| r.code() == error.code() && r.loc() == Some(range))
+            }) else {
+                continue;
+            };
+            let mut around = Some(file.as_node());
+            while let Some(node) = around {
+                if ast::is_expression(node) || ast::is_type_node(node) {
+                    self.type_node_links.get(node).resolved_type.set(None);
+                }
+                if ast::is_call_like_expression(node) {
+                    self.signature_links.get(node).resolved_signature.set(None);
+                }
+                self.symbol_node_links.get(node).resolved_symbol.set(None);
+                around = None;
+                node.for_each_child(&mut |child| {
+                    let contains = child.pos() <= range.pos() && range.end() <= child.end();
+                    if contains {
+                        around = Some(child);
+                    }
+                    contains
+                });
+            }
+        }
+        self.forget_answers();
     }
 
     /// The table of `file`, made for the first call in it that is looked at.

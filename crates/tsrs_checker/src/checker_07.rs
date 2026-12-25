@@ -2130,6 +2130,9 @@ impl Checker {
             }
             return self.diagnostics.add(diagnostic);
         }
+        if !tsrs_core::compat::go_compatible_history() {
+            self.note_discarded_error(diagnostic);
+        }
         diagnostic
     }
 

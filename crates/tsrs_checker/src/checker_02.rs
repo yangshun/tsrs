@@ -138,6 +138,9 @@ impl Checker {
             if crate::uniontrace::enabled() {
                 crate::uniontrace::report_check_file(self, source_file, None);
             }
+            if !self.discarded_errors.is_empty() {
+                self.forget_discarded_errors(source_file);
+            }
             // Before anything of the file is evaluated, which can add to the list.
             self.postponed = links.postponed.take();
             self.run_deferred_type_argument_checks(source_file);

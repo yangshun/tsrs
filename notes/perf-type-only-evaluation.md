@@ -131,6 +131,25 @@ the arguments are evaluated if that signature returns something else (`failed` a
 With these rules no baseline of the compiler suites changes in fast mode. Without the search for names two did
 (`circularReturnTypeThroughCallbackArgument`, `jsElementAccessAssignmentChainCheckOrder`).
 
+## Errors that tsgo throws away
+
+The text of an error can need a type that is computed for it, and that can find an error, whose text needs another type.
+At the third level tsgo throws the error away (`maxSerializationLevel`) but keeps the types, so nothing reports it later.
+Whether that happens depends on what was computed before. Leaving out an argument changes that in both directions:
+
+- What the argument refers to is first computed inside such a text. The error was lost, in some runs or in all
+  (`testdata/regressions/type-only-discarded-errors`, and 4 of 4,472 generated programs). The same loss occurs without
+  type-only evaluation if the checker has another file first, also in tsgo, so with `--fast` it varied between runs.
+- tsgo looks at the argument inside such a text, `--fast` on its own. The error is then reported, the same in every run
+  (`nested.ts` there).
+
+Now a checker remembers the place of an error that it throws away in a file that it has not checked. Before it checks the
+file it drops the results between the statement and that place (`forget_discarded_errors`), so that the check finds
+the error as if the file came first. Errors thrown away while their own file is checked stay lost, as in tsgo.
+
+Tried instead: a higher limit under the canonical history. With 3, 4, 8 or 16 levels, programs in one file whose errors
+nest that deep print other lines than tsgo, and mostly more (9 errors became 10 to 13, 41 became 48 to 57).
+
 ## Measurements
 
 Linux x86-64, 4 vCPUs, `perf` profile build, `--fast`, medians of 3 interleaved pairs, output byte-identical in every run.

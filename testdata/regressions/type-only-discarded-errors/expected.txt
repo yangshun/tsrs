@@ -1,0 +1,7 @@
+derived.ts(7,31): error TS2416: Property 'm' in type 'D' is not assignable to the same property in base type 'Base'.
+  Type '() => () => { y: boolean; }' is not assignable to type '() => number'.
+    Type '() => { y: boolean; }' is not assignable to type 'number'.
+nested.ts(4,45): error TS2345: Argument of type '{ m(): any; }' is not assignable to parameter of type 'string'.
+nested.ts(5,14): error TS2322: Type '{ b: number; m(): string[]; }' is not assignable to type 'string'.
+values.ts(3,28): error TS2304: Cannot find name 'missing'.
+values.ts(5,23): error TS2365: Operator '>' cannot be applied to types 'string' and '() => { p: any; }'.

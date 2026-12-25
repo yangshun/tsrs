@@ -1187,6 +1187,8 @@ pub struct Checker {
     pub(crate) conditional_constraint_depth: u32,
     pub(crate) inline_level: u32,
     pub(crate) serialization_level: u32,
+    /// tsrs-only: the errors thrown away in files that this checker has not checked (`forget_discarded_errors`).
+    pub(crate) discarded_errors: Vec<P<Diagnostic>>,
     pub(crate) current_node: Option<P<Node>>,
     /// tsrs-only: the file `check_source_file` is checking. The one check leaf (`SourceFile::is_check_leaf`) whose tree
     /// this checker may read.
@@ -1819,6 +1821,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         conditional_constraint_depth: 0,
         inline_level: 0,
         serialization_level: 0,
+        discarded_errors: Vec::new(),
         current_node: None,
         checking_file: None,
         readable_leaf: None,
@@ -2414,6 +2417,7 @@ impl Checker {
             conditional_constraint_depth: base.conditional_constraint_depth,
             inline_level: base.inline_level,
             serialization_level: base.serialization_level,
+            discarded_errors: Vec::new(),
             current_node: None,
             checking_file: None,
             readable_leaf: None,

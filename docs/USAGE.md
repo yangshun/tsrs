@@ -80,6 +80,10 @@ with declaration output. See the
   TS7023. So has a variable whose type is named by the parameter types of a function that such an argument calls (TS7022
   and TS2502 with tsgo; [notes](../notes/perf-type-only-evaluation.md)). If the circle also runs through other places,
   both report it, but not always at the same declaration.
+- tsgo throws an error away if it finds it while it makes the message of an error inside the message of another one.
+  Fast mode checks some arguments on their own and then reports such an error, the same in every run. If the place of
+  the error is in a file that is checked later, fast mode reports it there, as tsgo does if that file comes first
+  ([notes](../notes/perf-type-only-evaluation.md#errors-that-tsgo-throws-away)).
 - The type of a property can refer to the intersection type that has the property. Fast mode can find such a circle from
   another side than tsgo and report it at another declaration, or where tsgo reports nothing (TS2502, TS7022, TS7023).
 - Fast mode reduces memory use through lazy type members and lazy declaration parsing. Additional checker threads
