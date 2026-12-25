@@ -918,6 +918,7 @@ impl BuildTask {
             || {
                 let mut program_options = ProgramOptions::new(self.resolved(), compiler_host);
                 program_options.canonical_diagnostics = orchestrator.uses_canonical_diagnostics();
+                program_options.suggestions_unread = true;
                 // Watch mode frees the program when the task builds again (`replace_watch_program`), with the diagnostics
                 // its checkers make: the task's errors are cleared first, and the snapshot that keeps some copies them.
                 // Other CLI builds free it once the task is built (`free_built_program`); the diagnostics stay.

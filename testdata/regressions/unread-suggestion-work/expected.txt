@@ -1,0 +1,20 @@
+deprecated.ts(4,5): error TS2345: Argument of type '(callback: (n: number) => void) => void' is not assignable to parameter of type '(n: number) => void'.
+  Types of parameters 'callback' and 'n' are incompatible.
+    Type 'number' is not assignable to type '(n: number) => void'.
+deprecated.ts(5,14): error TS2339: Property 'missing' does not exist on type 'number'.
+deprecated.ts(6,9): error TS2345: Argument of type 'number' is not assignable to parameter of type '(n: number) => void'.
+deprecated.ts(7,28): error TS2322: Type 'string' is not assignable to type 'number'.
+deprecated.ts(8,1): error TS18048: 'options.legacy' is possibly 'undefined'.
+deprecated.ts(9,30): error TS2339: Property 'missing' does not exist on type '1'.
+deprecated.ts(14,15): error TS2341: Property 'alsoUnused' is private and only accessible within class 'Private'.
+labels.ts(5,3): error TS2304: Cannot find name 'arguments'.
+labels.ts(6,22): error TS2304: Cannot find name 'arguments'.
+labels.ts(16,10): error TS2304: Cannot find name 'y'.
+params.js(4,21): error TS8024: JSDoc '@param' tag has name 'wrong', but there is no parameter with that name.
+params.js(5,29): error TS7006: Parameter 'x' implicitly has an 'any' type.
+params.js(9,21): error TS8029: JSDoc '@param' tag has name 'rest', but there is no parameter with that name. It would match 'arguments' if it had an array type.
+params.js(14,21): error TS8029: JSDoc '@param' tag has name 'rest', but there is no parameter with that name. It would match 'arguments' if it had an array type.
+params.js(24,21): error TS8024: JSDoc '@param' tag has name 'rest', but there is no parameter with that name.
+params.js(31,21): error TS8024: JSDoc '@param' tag has name 'rest', but there is no parameter with that name.
+renamed.ts(4,28): error TS2842: 'unused' is an unused renaming of 'a'. Did you intend to use it as a type annotation?
+renamed.ts(7,30): error TS2842: 'outer' is an unused renaming of 'a'. Did you intend to use it as a type annotation?

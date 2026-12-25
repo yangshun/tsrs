@@ -3198,7 +3198,8 @@ impl Checker {
             return contains_arguments;
         }
 
-        let contains_arguments = visit(self, Some(body));
+        let contains_arguments =
+            ast::may_contain_arguments_identifier(body) && visit(self, Some(body));
         self.cached_arguments_referenced.insert(node, contains_arguments);
         contains_arguments
     }

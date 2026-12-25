@@ -1513,6 +1513,21 @@ fn import_or_require_positions(text: &str) -> impl Iterator<Item = u32> + '_ {
     })
 }
 
+/// Whether `node` can contain an identifier whose text is `arguments`, from the source text alone: the name is written
+/// out, or in part as a unicode escape. Finding neither saves a walk of the tree.
+pub fn may_contain_arguments_identifier(node: P<Node>) -> bool {
+    static ARGUMENTS: LazyLock<memchr::memmem::Finder<'static>> =
+        LazyLock::new(|| memchr::memmem::Finder::new("arguments"));
+    static ESCAPE: LazyLock<memchr::memmem::Finder<'static>> =
+        LazyLock::new(|| memchr::memmem::Finder::new("\\u"));
+    let text = get_source_file_of_node(node).and_then(|file| {
+        let start = node.pos().source_offset()? as usize;
+        let end = node.end().source_offset()? as usize;
+        file.text().as_bytes().get(start..end)
+    });
+    text.is_none_or(|text| ARGUMENTS.find(text).is_some() || ESCAPE.find(text).is_some())
+}
+
 pub fn for_each_dynamic_import_or_require_call(
     file: P<SourceFile>,
     include_type_space_imports: bool,

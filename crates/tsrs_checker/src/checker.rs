@@ -1143,14 +1143,16 @@ pub struct Checker {
     pub(crate) dead_return_budget: Option<u32>,
     /// `TSRS_SHARED_RESULTS` (sharedresults.rs; off by default, a research prototype).
     pub(crate) shared_results: crate::sharedresults::SharedResultsMode,
-    /// tsrs-only: nothing reads this checker's suggestion diagnostics (`Checker::expect_no_suggestion_readers`).
-    pub(crate) suggestions_unread: bool,
     /// tsrs-only: the unused-identifier checks run (an option asks for them, or a suggestion can be read).
     pub(crate) reports_unused: bool,
     pub(crate) shared_track: Box<crate::sharedresults::Track>,
     /// Calls of `add_diagnostic` and `add_suggestion_diagnostic`, duplicates included (wrapping): the inference memo
     /// stores only walks that added none.
     pub(crate) diagnostic_adds: u32,
+    /// tsrs-only: nothing reads this checker's suggestion diagnostics (`Program::suggestions_unread`), so work whose
+    /// only result is a suggestion is left out. That holds only for work without side effects: a step that can create a
+    /// type, resolve a symbol or report an error runs as in Go.
+    pub(crate) suggestions_unread: bool,
     /// tsrs-only: TS2590 reports so far (wrapping; `Checker::too_complex_since`).
     pub(crate) too_complex_reports: u32,
     /// tsrs-only: the TS2590 sites recorded since the last flush, reported when the file being checked is done
@@ -1756,10 +1758,12 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         inference_changes: 0,
         dead_return_budget: crate::deadreturn::dead_return_budget(),
         shared_results,
-        suggestions_unread: suggestions_unread(),
-        reports_unused: reports_unused(compiler_options),
+        reports_unused: !program.suggestions_unread()
+            || compiler_options.no_unused_locals.is_true()
+            || compiler_options.no_unused_parameters.is_true(),
         shared_track,
         diagnostic_adds: 0,
+        suggestions_unread: program.suggestions_unread(),
         too_complex_reports: 0,
         too_complex_nodes: Vec::new(),
         too_complex_reported: rustc_hash::FxHashSet::default(),
@@ -2334,7 +2338,6 @@ impl Checker {
             inference_changes: 0,
             dead_return_budget: crate::deadreturn::dead_return_budget(),
             shared_results,
-            suggestions_unread: suggestions_unread(),
             reports_unused: base.reports_unused,
             shared_track,
             // A fork's history is the seed's, then its own (`fork`): it continues the seed's TS2590 bookkeeping and
@@ -2344,6 +2347,7 @@ impl Checker {
             too_complex_reported: base.too_complex_reported.clone(),
             tuple_elements: base.tuple_elements.clone(),
             diagnostic_adds: base.diagnostic_adds,
+            suggestions_unread: base.suggestions_unread,
             expression_checks: base.expression_checks,
             instantiation_stack: Vec::new(),
             conditional_constraint_depth: base.conditional_constraint_depth,
@@ -3492,38 +3496,6 @@ impl Checker {
         );
         self.get_global_class_field_decorator_context_type_cache = Some(t);
         t
-    }
-}
-
-/// Set by the CLI (`Checker::expect_no_suggestion_readers`).
-static SUGGESTIONS_UNREAD: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-fn reports_unused(options: P<CompilerOptions>) -> bool {
-    options.no_unused_locals.is_true()
-        || options.no_unused_parameters.is_true()
-        || !suggestions_unread()
-}
-
-fn suggestions_unread() -> bool {
-    // Relaxed: set before the program and its checkers exist.
-    SUGGESTIONS_UNREAD.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-impl Checker {
-    /// Tells the checkers created from here on that nobody will ask for suggestion diagnostics, so that they need not
-    /// look for what only a suggestion reports (deprecated names, `JSDoc` parameters in `TypeScript` files). A one-shot
-    /// compilation of the command line calls it before it creates its program; the language server, the API, the linter
-    /// and the test harnesses don't.
-    pub fn expect_no_suggestion_readers() {
-        SUGGESTIONS_UNREAD.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Whether a use of `symbol` has to be checked for deprecation: the answer only makes a suggestion. For a symbol with
-    /// several declarations finding it can late-bind the symbol's parent, which has to happen when it does in Go.
-    #[inline]
-    pub(crate) fn reports_deprecated_use(&self, symbol: P<Symbol>) -> bool {
-        !self.suggestions_unread || symbol.declarations().len() > 1
     }
 }
 

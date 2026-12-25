@@ -109,6 +109,9 @@ pub struct ProgramOptions {
     /// one after another, most of a few hundred files, and waking every worker for each small round cost more than
     /// it gained.
     pub size_load_pool: bool,
+    /// tsrs-only: nothing asks this program for suggestion diagnostics (the CLI prints none), so its checkers leave out
+    /// work that only suggestions read (checker.rs `suggestions_unread`). `get_suggestion_diagnostics` panics then.
+    pub suggestions_unread: bool,
 }
 
 impl ProgramOptions {
@@ -135,6 +138,7 @@ impl ProgramOptions {
             build_checkers: false,
             work_stealing: true,
             size_load_pool: false,
+            suggestions_unread: false,
         }
     }
 
@@ -167,6 +171,7 @@ impl ProgramOptions {
             build_checkers: false,
             work_stealing: true,
             size_load_pool: config.size_load_pool,
+            suggestions_unread: false,
         }
     }
 
@@ -294,6 +299,8 @@ pub struct Program {
     // tsrs-only: `ProgramOptions::checker_recycling`.
     pub(crate) checker_recycling: bool,
     canonical_diagnostics: bool,
+    // tsrs-only: `ProgramOptions::suggestions_unread`.
+    pub(crate) suggestions_unread: bool,
     // tsrs-only: `ProgramOptions::checker_regions`.
     pub(crate) checker_regions: bool,
     // tsrs-only: `ProgramOptions::checker_diagnostic_regions`.
@@ -645,6 +652,7 @@ pub fn new_program(ctx: &Context, opts: ProgramOptions) -> Result<&'static Progr
         tsgo_import_adjacency: OnceLock::new(),
         checker_recycling: opts.checker_recycling,
         canonical_diagnostics: opts.canonical_diagnostics,
+        suggestions_unread: opts.suggestions_unread,
         checker_regions: opts.checker_regions,
         checker_diagnostic_regions: opts.checker_diagnostic_regions,
         build_checkers: opts.build_checkers,
@@ -801,6 +809,7 @@ impl Program {
                 create_module_resolver,
             );
             opts.canonical_diagnostics = self.canonical_diagnostics;
+            opts.suggestions_unread = self.suggestions_unread;
             opts.build_checkers = self.build_checkers;
             opts.work_stealing = self.work_stealing;
             (new_program(ctx, opts), new_file, false)
@@ -929,6 +938,7 @@ impl Program {
             tsgo_import_adjacency: OnceLock::new(),
             checker_recycling: false,
             canonical_diagnostics: self.canonical_diagnostics,
+            suggestions_unread: self.suggestions_unread,
             checker_regions: self.checker_regions,
             checker_diagnostic_regions: self.checker_diagnostic_regions,
             build_checkers: self.build_checkers,
@@ -1732,6 +1742,7 @@ impl Program {
         ctx: &Context,
         source_file: Option<P<SourceFile>>,
     ) -> Vec<P<Diagnostic>> {
+        assert!(!self.suggestions_unread, "the program was made without suggestion diagnostics");
         self.collect_checker_diagnostics(ctx, source_file, |ctx, c, file| {
             self.get_suggestion_diagnostics_with_checker(ctx, c, file)
         })

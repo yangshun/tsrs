@@ -6,8 +6,13 @@ use tsrs_diagnostics as diagnostics;
 impl Checker {
     // jsdoc.go:9
     pub(crate) fn check_unmatched_jsdoc_parameters(&mut self, node: P<Node>) {
-        // Everything found outside a JavaScript file is a suggestion.
-        if self.suggestions_unread && !ast::is_in_js_file(node) {
+        // In a TypeScript file this only makes suggestions. When nothing reads those, leave out parsing the comments and
+        // walking the body, unless the walk could resolve an identifier named `arguments`.
+        if self.suggestions_unread
+            && !ast::is_in_js_file(node)
+            && (!has_jsdoc_comment(node)
+                || node.body().is_none_or(|body| !ast::may_contain_arguments_identifier(body)))
+        {
             return;
         }
         let mut jsdoc_parameters: Vec<P<Node>> = Vec::new();
@@ -92,6 +97,18 @@ impl Checker {
             }
         }
     }
+}
+
+/// Whether `get_all_jsdoc_tags` has a comment to look at, without parsing it.
+fn has_jsdoc_comment(node: P<Node>) -> bool {
+    let mut current = Some(node);
+    while let Some(cur) = current {
+        if cur.flags().intersects(NodeFlags::HasJSDoc) {
+            return true;
+        }
+        current = ast::get_next_jsdoc_comment_location(cur);
+    }
+    false
 }
 
 // jsdoc.go:86

@@ -693,7 +693,7 @@ impl Checker {
         let target_symbol = self.resolve_alias_with_deprecation_check(local_or_export_symbol, node);
         let has_declarations = !target_symbol.declarations().is_empty();
         if has_declarations
-            && self.reports_deprecated_use(target_symbol)
+            && !self.is_deprecation_unread(node, target_symbol)
             && self.is_deprecated_symbol(target_symbol)
             && self.is_uncalled_function_reference(node, target_symbol)
         {
@@ -1212,7 +1212,8 @@ impl Checker {
                 {
                     self.error(Some(right), &diagnostics::PROPERTY_0_COMES_FROM_AN_INDEX_SIGNATURE_SO_IT_MUST_BE_ACCESSED_WITH_0, &[&right.text()]);
                 }
-                if let Some(declaration) = index_info.declaration.get()
+                if !self.suggestions_unread
+                    && let Some(declaration) = index_info.declaration.get()
                     && self.is_deprecated_declaration(declaration)
                 {
                     self.add_deprecated_suggestion(right, &[declaration], right.text());
@@ -1221,7 +1222,7 @@ impl Checker {
             }
             Some(prop) => {
                 let target_prop_symbol = self.resolve_alias_with_deprecation_check(prop, right);
-                if self.reports_deprecated_use(target_prop_symbol)
+                if !self.is_deprecation_unread(node, target_prop_symbol)
                     && self.is_deprecated_symbol(target_prop_symbol)
                     && self.is_uncalled_function_reference(node, target_prop_symbol)
                     && !target_prop_symbol.declarations().is_empty()
@@ -1840,6 +1841,17 @@ impl Checker {
             _ => {}
         }
         None
+    }
+
+    /// tsrs-only: whether to leave out a test for a deprecated `symbol` that `node` uses, because nothing reads its
+    /// suggestion. The test has no effect, except that `is_uncalled_function_reference` looks for an identifier among a
+    /// call's arguments, which resolves them, and that it can late-bind the parent of a symbol with several declarations.
+    #[inline]
+    pub(crate) fn is_deprecation_unread(&self, node: P<Node>, symbol: P<Symbol>) -> bool {
+        self.suggestions_unread
+            && (!ast::is_identifier(node)
+                || !symbol.flags().intersects(SymbolFlags::Function | SymbolFlags::Method))
+            && symbol.declarations().len() <= 1
     }
 
     // checker.go:11895

@@ -85,6 +85,11 @@ pub trait Program: Send + Sync {
         None
     }
 
+    /// Not in Go: whether nothing will ask this program's checkers for suggestion diagnostics (the CLI).
+    fn suggestions_unread(&self) -> bool {
+        false
+    }
+
     /// Not in Go: whether a `// @ts-ignore` comment hides `diagnostic` in its file, so that it never reaches the
     /// output and no `@ts-expect-error` depends on it. Read by shared results (sharedresults.rs).
     fn hidden_by_ts_ignore(&self, _diagnostic: P<Diagnostic>) -> bool {

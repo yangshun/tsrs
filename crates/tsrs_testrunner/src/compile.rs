@@ -353,11 +353,17 @@ fn compile_files_ex(
         project.clone(),
     );
     let host: Arc<dyn CompilerHost> = Arc::new(CachedCompilerHost { inner });
+    // Without captured suggestions a test checks as the CLI does.
+    let create_program: &CreateProgram = if harness_options.capture_suggestions {
+        &|host, config| create_program_with_checkers(host, config, None, false, false)
+    } else {
+        &|host, config| create_program_with_checkers(host, config, None, false, true)
+    };
     let (diagnostics, program, emit_result) = crate::emit_harness::compile_files_with_host_emit(
         &host,
         config,
         harness_options,
-        &create_program_like,
+        create_program,
     );
     let options = program.options().get();
     let emit =
@@ -395,24 +401,24 @@ impl tsrs_incremental::BuildInfoReader for TestBuildInfoReader {
     }
 }
 
-// harnessutil.go:1148 (createProgram), used by the emit harness.
-fn create_program_like(
-    host: Arc<dyn CompilerHost>,
-    config: P<ParsedCommandLine>,
-) -> &'static dyn compiler::ProgramLike {
-    create_program_with_checkers(host, config, None, false)
-}
-
 // harnessutil.go:1153 (createProgramWithCheckers): an `incremental` program is wrapped in `incremental.NewProgram`
 // like Go's. tsrs-only: `checker_regions` puts each checker in a region of its own, which freeing the program gives
-// back (`ProgramOptions::checker_regions`; the check order fuzzing frees each trial's program).
+// back (`ProgramOptions::checker_regions`; the check order fuzzing frees each trial's program), and
+// `suggestions_unread` is the CLI's `ProgramOptions::suggestions_unread`.
 pub(crate) fn create_program_with_checkers(
     host: Arc<dyn CompilerHost>,
     config: P<ParsedCommandLine>,
     assign_checkers: Option<compiler::AssignCheckers>,
     checker_regions: bool,
+    suggestions_unread: bool,
 ) -> &'static dyn compiler::ProgramLike {
-    let program = create_program(Arc::clone(&host), config, assign_checkers, checker_regions);
+    let program = create_program(
+        Arc::clone(&host),
+        config,
+        assign_checkers,
+        checker_regions,
+        suggestions_unread,
+    );
     if config.compiler_options().unwrap().incremental.is_true() {
         let reader = TestBuildInfoReader {
             inner: tsrs_incremental::new_build_info_reader(Arc::clone(&host)),
@@ -436,6 +442,7 @@ fn create_program(
     config: P<ParsedCommandLine>,
     assign_checkers: Option<compiler::AssignCheckers>,
     checker_regions: bool,
+    suggestions_unread: bool,
 ) -> &'static compiler::Program {
     let mut opts = compiler::ProgramOptions::new(config, host);
     if program_is_single_threaded() {
@@ -443,12 +450,13 @@ fn create_program(
     }
     opts.assign_checkers = assign_checkers;
     opts.checker_regions = checker_regions;
+    opts.suggestions_unread = suggestions_unread;
     compiler::new_program(&compiler::Context::default(), opts)
         .expect("a program without cancellation is always created")
 }
 
 // How the harness makes a program: createProgram (an `incremental` program is wrapped in the emit harness, see
-// `create_program_like`).
+// `create_program_with_checkers`).
 pub(crate) type CreateProgram =
     dyn Fn(Arc<dyn CompilerHost>, P<ParsedCommandLine>) -> &'static dyn compiler::ProgramLike;
 

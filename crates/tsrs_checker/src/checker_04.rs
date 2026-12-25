@@ -903,7 +903,9 @@ impl Checker {
         }
         if is_import_specifier(node) {
             let target_symbol = self.resolve_alias_with_deprecation_check(symbol, node);
-            if self.is_deprecated_symbol(target_symbol) && !target_symbol.declarations().is_empty()
+            if !self.suggestions_unread
+                && self.is_deprecated_symbol(target_symbol)
+                && !target_symbol.declarations().is_empty()
             {
                 let declarations = target_symbol.declarations();
                 self.add_deprecated_suggestion(node, declarations, target_symbol.name());

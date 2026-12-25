@@ -879,7 +879,7 @@ impl Checker {
         if prop.declarations().is_empty() {
             return;
         }
-        if self.is_deprecated_symbol(prop) {
+        if !self.suggestions_unread && self.is_deprecated_symbol(prop) {
             let declarations = prop.declarations();
             self.add_deprecated_suggestion(name, declarations, name.text());
         }
@@ -2053,6 +2053,7 @@ impl Checker {
         suggestions: bool,
     ) -> Vec<P<Diagnostic>> {
         self.check_not_canceled();
+        assert!(!(suggestions && self.suggestions_unread), "suggestion diagnostics were left out");
         let check_unused = self.compiler_options.no_unused_locals.is_true()
             || self.compiler_options.no_unused_parameters.is_true()
             || suggestions;

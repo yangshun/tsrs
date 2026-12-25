@@ -488,12 +488,10 @@ fn perform_compilation(
     if testing.is_none() && tsrs_core::fast::enabled() {
         tsrs_compiler::Checker::enable_shared_results_by_default();
     }
-    if testing.is_none() {
-        tsrs_compiler::Checker::expect_no_suggestion_readers();
-    }
     let mut program_options = ProgramOptions::new(config, host);
     program_options.leaf_files = leaf_settings.mode;
     program_options.borrow_import_names = testing.is_none();
+    program_options.suggestions_unread = true;
     // Retiring a checker under `--maxMemory` hands the rest of its queue to a fresh one, which changes what each
     // checker has seen before a file: Go's check history keeps one checker per queue.
     program_options.checker_recycling =
@@ -566,9 +564,6 @@ fn perform_incremental_compilation(
     {
         tsrs_compiler::enable_lazy_dts();
     }
-    if testing.is_none() {
-        tsrs_compiler::Checker::expect_no_suggestion_readers();
-    }
     // tsrs-only (notes/design-shared-results.md): as in `perform_compilation`.
     if testing.is_none() && tsrs_core::fast::enabled() {
         tsrs_compiler::Checker::enable_shared_results_by_default();
@@ -605,6 +600,7 @@ fn perform_incremental_compilation(
     let build_program = || {
         let start = tsc::DiagnosticTimer::new(sys, options.diagnostics_enabled());
         let mut program_options = ProgramOptions::new(config, Arc::clone(&host));
+        program_options.suggestions_unread = true;
         if leaf_settings.mode != tsrs_compiler::LeafMode::Off {
             tsrs_compiler::enable_file_regions(leaf_settings, sys.get_current_directory());
             program_options.leaf_files = leaf_settings.mode;
