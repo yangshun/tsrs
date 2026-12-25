@@ -124,6 +124,9 @@ impl Checker {
     /// The properties of intersection `t`, for `get_properties_of_union_or_intersection_type`: the lists of the
     /// constituents' properties give the names, in order, and the property of each name that only one of them has, so
     /// that only the shared names are looked up. `None` if the names have to be looked up one by one.
+    ///
+    /// Getting the members of a constituent can come back to `t`, as in `type T = M<A> & { [K in keyof A]: T["a"] }` with
+    /// an index signature in `A`. In Go that happens while the first listed name is looked up, so do that first.
     pub(crate) fn properties_of_settled_intersection(
         &mut self,
         t: P<Type>,
@@ -133,7 +136,14 @@ impl Checker {
         }
         let mut counts = self.name_counts_pool.pop().unwrap_or_default();
         counts.lists.clear();
+        let mut first_name = None;
         for &constituent in t.types() {
+            if let Some(name) = first_name
+                && !constituent.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+            {
+                self.get_property_of_union_or_intersection_type(t, name, true);
+                first_name = None;
+            }
             // A lazy mapped type and a module do not answer a lookup from the list, and the declaration of an
             // `Object.defineProperty` property is checked when it is looked up.
             let looked_up = constituent
@@ -152,7 +162,10 @@ impl Checker {
                 self.name_counts_pool.push(counts);
                 return None;
             }
-            if !props.is_empty() {
+            if let Some(first) = props.first() {
+                if counts.lists.is_empty() {
+                    first_name = Some(first.name());
+                }
                 counts.lists.push(props);
             }
         }

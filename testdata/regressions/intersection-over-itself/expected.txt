@@ -1,0 +1,9 @@
+a.ts(8,14): error TS2322: Type '"a" & { c: 1; }' is not assignable to type 'null'.
+b.ts(2,11): error TS2430: Interface 'Sub' incorrectly extends interface 'Both'.
+  Type 'Sub' is not assignable to type '{ [x: number]: { b: 1; }; a: { c: 1; }; }'.
+    Types of property 'a' are incompatible.
+      Property 'c' is missing in type '{ b: 1; }' but required in type '{ c: 1; }'.
+b.ts(6,31): error TS2322: Type '{ b: 1; }' is not assignable to type 'null'.
+b.ts(6,36): error TS2322: Type '{ b: 1; }' is not assignable to type 'null'.
+b.ts(6,44): error TS2322: Type '{ b: 1; } & { b: 1; }' is not assignable to type 'null'.
+b.ts(6,53): error TS2322: Type '1' is not assignable to type 'null'.
