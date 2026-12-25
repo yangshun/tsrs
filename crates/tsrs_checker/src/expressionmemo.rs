@@ -1,9 +1,10 @@
-//! Types of identifiers and property accesses that are checked again (`Checker::expression_memo`).
+//! Types of identifiers that are checked again (`Checker::expression_memo`).
 //!
 //! An argument is checked once for inference and once for applicability, twice more when the call has context
 //! sensitive arguments, once per overload and relation, and a function body once for its return type and once as a
-//! deferred node. Object literals and functions depend on the pass, but an identifier or a property access mostly gives
-//! the same type each time, after the same symbol, member and flow lookups.
+//! deferred node. Object literals and functions depend on the pass, but an identifier mostly gives the same type each
+//! time, after the same symbol and flow lookups. A property access is not kept: it checks its object, and what another
+//! check of an expression changes is not known in general (`effect_free_since`).
 //!
 //! The memo keeps the type of the last evaluation of such a node when Go, evaluating it again, would compute the same
 //! type and change nothing:
@@ -82,7 +83,7 @@ impl Checker {
         self.contextual_property_types.clear();
     }
 
-    /// `check` (the type of `node`, an identifier or a property access), or the type kept from its last evaluation.
+    /// `check` (the type of the identifier `node`), or the type kept from its last evaluation.
     #[inline]
     pub(crate) fn check_expression_memo(
         &mut self,

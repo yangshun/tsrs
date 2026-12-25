@@ -2346,9 +2346,7 @@ impl Checker {
             Kind::ArrayLiteralExpression => self.check_array_literal(node, check_mode),
             Kind::ObjectLiteralExpression => self.check_object_literal(node, check_mode),
             Kind::PropertyAccessExpression => {
-                self.check_expression_memo(node, |c| {
-                    c.check_property_access_expression(node, check_mode, false /*writeOnly*/)
-                })
+                self.check_property_access_expression(node, check_mode, false /*writeOnly*/)
             }
             Kind::QualifiedName => self.check_qualified_name(node, check_mode),
             Kind::ElementAccessExpression => self.check_indexed_access(node, check_mode),
