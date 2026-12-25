@@ -1,5 +1,5 @@
 // The types of these declarations do not depend on the arguments with errors. They are first asked for by `uses.ts`.
-import { Box, Hidden, Plain, base, differs, each, either, ensure, fail, load, make, named, parse, pick, read, wrap } from "./lib";
+import { Box, Hidden, Named, Plain, base, differs, each, either, ensure, fail, load, make, map, named, parse, pick, read, wrap } from "./lib";
 
 export const one = { handle: make({ name: 1 }) };
 export const nested = pick({ handle: make({ nam: "x" }), more: pick(make({}), { name: 2 }) });
@@ -68,3 +68,7 @@ export class Recursive {
   }
 }
 export const handler = { value: wrap(() => one.handler), handler: wrap(() => ({ handler: 1 })) };
+
+// A call with an error can get another overload, or other types for the type arguments that it does not have.
+export const failed = { rows: named<Named>(1), mapped: map<number, string, Date>([1], (value) => value) };
+export const passed = { rows: named<Named>("x"), mapped: map<number, string, Date>([1], () => new Date()) };

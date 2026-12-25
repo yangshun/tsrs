@@ -74,8 +74,9 @@ with declaration output. See the
   see [known cases](../notes/open-history-dependence.md) and the
   [compatibility table](COMPATIBILITY.md#what-it-does-and-doesnt-do).
 - Fast mode does not find a circular type that goes through an argument which cannot change the type of its call, unless
-  the argument names the declaration that it is part of. Two functions without return types that only call each other
-  inside such arguments have a type then, where tsgo reports TS7023 ([notes](../notes/perf-type-only-evaluation.md)).
+  the argument names the declaration that it is part of: `name`, `this.name`, `Namespace.name`, or a name that an
+  import of its own module gives it. Two functions without return types that only call each other inside such arguments
+  have a type then, where tsgo reports TS7023 ([notes](../notes/perf-type-only-evaluation.md)).
 - Fast mode reduces memory use through lazy type members and lazy declaration parsing. Additional checker threads
   and caches can offset those savings; the overall speed and peak-memory impact depends on the workload.
 - In one-shot compilations, whether a checker computes a shared declaration's type or reuses another checker's

@@ -512,7 +512,7 @@ impl Checker {
         if self.type_only
             && candidates_out_array.is_none()
             && let Some(signature) =
-                self.get_signature_without_arguments(node, &s.candidates, &s.type_arguments)
+                self.get_signature_without_arguments(node, &s.candidates, s.type_arguments)
         {
             return signature;
         }
@@ -1702,7 +1702,7 @@ impl Checker {
     }
 
     // checker.go:9702
-    fn pick_longest_candidate_signature(
+    pub(crate) fn pick_longest_candidate_signature(
         &mut self,
         node: P<Node>,
         candidates: &mut [P<Signature>],

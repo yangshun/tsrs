@@ -15,6 +15,8 @@ fn run(case: &Path, mode: &str) -> String {
         .args(["-p", ".", "--pretty", "false", "--fast"])
         .current_dir(case)
         .env("TSRS_FLOW_MEMO", mode)
+        // One case has a cycle through an argument, which --fast leaves out (docs/USAGE.md).
+        .env("TSRS_TYPE_ONLY", "0")
         .output()
         .unwrap();
     assert!(

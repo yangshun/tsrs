@@ -45,6 +45,10 @@ uses.ts(22,7): error TS6133: 'v19' is declared but its value is never read.
 uses.ts(23,7): error TS6133: 'v21' is declared but its value is never read.
 uses.ts(24,7): error TS2322: Type '{ value: number; handler: number; }' is not assignable to type 'string'.
 uses.ts(24,7): error TS6133: 'v22' is declared but its value is never read.
+uses.ts(25,7): error TS2322: Type '{ rows: T[]; mapped: unknown[]; }' is not assignable to type 'string'.
+uses.ts(25,7): error TS6133: 'v23' is declared but its value is never read.
+uses.ts(26,7): error TS2322: Type '{ rows: Named[]; mapped: Date[]; }' is not assignable to type 'string'.
+uses.ts(26,7): error TS6133: 'v24' is declared but its value is never read.
 values.ts(4,37): error TS2322: Type 'number' is not assignable to type 'string'.
 values.ts(5,45): error TS2561: Object literal may only specify known properties, but 'nam' does not exist in type 'Options'. Did you mean to write 'name'?
 values.ts(5,74): error TS2741: Property 'name' is missing in type '{}' but required in type 'Options'.
@@ -108,3 +112,5 @@ values.ts(64,18): error TS7024: Function implicitly has return type 'any' becaus
 values.ts(66,7): error TS7023: 'getter' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
 values.ts(67,18): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
 values.ts(70,48): error TS2551: Property 'handler' does not exist on type '{ handle: Handle; }'. Did you mean 'handle'?
+values.ts(73,44): error TS2345: Argument of type 'number' is not assignable to parameter of type 'string'.
+values.ts(73,98): error TS2322: Type 'number' is not assignable to type 'Date'.

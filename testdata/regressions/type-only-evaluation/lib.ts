@@ -30,3 +30,6 @@ export declare class Box<T> {
 export declare class Plain { constructor(options: Options); id: number }
 export declare class Hidden { private constructor(options: Options); id: number }
 export declare function base<T>(name: string): new () => T;
+
+export declare function map<T, U>(from: T[], by: (value: T, key: U) => unknown): unknown[];
+export declare function map<T, U, V>(from: T[], by: (value: T, key: U) => V): V[];

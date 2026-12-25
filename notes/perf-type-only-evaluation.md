@@ -22,7 +22,8 @@ an `export default` expression, the base class expression), `resolve_call` retur
 does not depend on its arguments:
 
 - there is one candidate and it is not generic;
-- the call has explicit type arguments, and all candidates that take as many type arguments and arguments return one type;
+- the call has explicit type arguments, all candidates that take as many type arguments and arguments return one type, and
+  so does the signature that tsgo picks when none fits;
 - no candidate is generic and all return one type.
 
 With more than one candidate, none may have a type predicate: narrowing asks for the exact overload.
@@ -40,13 +41,23 @@ name a declaration around the call that has its type from its initializer or bod
 the source text). That covers direct recursion. It does not cover two declarations that refer to each other, each in an
 argument; `testdata/regressions/type-only-differences` has the case.
 
+The search at first looked only for `name`, `this.name` and `Class.name` on one line, and missed the circular
+declarations of `testdata/regressions/type-only-own-names` without a word: `this` and the member on two lines, `this!.name`,
+`this["name"]`, `{ name } = this`, another instance of the class, `Namespace.name`, a module that imports itself. It now
+takes every place where the name of a class member is a word of its own, `this` and the class as values, and for variables
+and functions also `x.name` where `x` is a namespace around the declaration or an imported one.
+
 JavaScript files are excluded: the properties of an object there can come from assignments anywhere in the file, which makes
 cycles through arguments common.
 
-A call with an error can get another type: tsgo then takes the signature with the longest matching parameter list and does
-not fill defaults into missing type arguments. The error itself is the same.
+A call with an error can get another type: tsgo then takes the signature with the longest matching parameter list, whatever
+its number of type parameters, and does not fill defaults into missing type arguments. The first version ignored that. Two
+`.types` baselines changed in fast mode (`genericCombinators2`, `recursiveTypeRelations`), and a declaration with such a call
+got errors at its uses that tsgo does not report. The comparison with tsgo then looked at the error baselines only. Now
+the arguments are evaluated if that signature returns something else (`failed` and `passed` in
+`testdata/regressions/type-only-evaluation`).
 
-With these rules no test of the compiler suites changes in fast mode. Without them two did
+With these rules no baseline of the compiler suites changes in fast mode. Without the search for names two did
 (`circularReturnTypeThroughCallbackArgument`, `jsElementAccessAssignmentChainCheckOrder`).
 
 ## Measurements

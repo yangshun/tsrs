@@ -22,3 +22,5 @@ const v18: string = all.events;
 const v19: string = all.narrowed(1, 1);
 const v21: string = new all.Recursive().method();
 const v22: string = all.handler;
+const v23: string = all.failed;
+const v24: string = all.passed;
