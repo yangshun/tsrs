@@ -709,13 +709,18 @@ impl Checker {
 
     /// A call whose signature is being resolved was asked for again (`getResolvedSignature`,
     /// `getContextualTypeForArgumentAtIndex`): remember how far out it is.
+    ///
+    /// The call can also have been put off by the call it is an argument of (`CheckMode::SkipGenericFunctions`): it then
+    /// has the marker of a call being resolved until the outer call asks for it again. That is as far out as the outer
+    /// call.
     #[cold]
     #[inline(never)]
     pub(crate) fn note_call_reentry(&mut self, node: P<Node>) {
         if self.shared_results != SharedResultsMode::Off {
             let track = &mut *self.shared_track;
-            let at = track.resolving_calls.iter().rposition(|&n| n == node).unwrap_or(0);
-            track.reentry_min = track.reentry_min.min(at);
+            let at = std::iter::successors(Some(node), |n| n.parent())
+                .find_map(|n| track.resolving_calls.iter().rposition(|&call| call == n));
+            track.reentry_min = track.reentry_min.min(at.unwrap_or(0));
         }
     }
 
