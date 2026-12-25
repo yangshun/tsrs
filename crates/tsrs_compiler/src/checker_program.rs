@@ -151,11 +151,18 @@ impl tsrs_checker::Program for Program {
     }
 
     fn import_circle(&self, file: P<SourceFile>) -> P<SourceFile> {
-        self.import_circles
-            .get_or_init(|| crate::checkerpool::import_circles(self))
-            .get(&file)
-            .copied()
-            .unwrap_or(file)
+        self.import_circles().get(&file).copied().unwrap_or(file)
+    }
+
+    fn is_before_and_cannot_see(&self, file: P<SourceFile>, other: P<SourceFile>) -> bool {
+        // What a file outside of import circles imports, directly or not, comes before it in the program.
+        !self.import_circles().contains_key(&file)
+            && self
+                .files_seen_by_importers
+                .get_or_init(|| crate::checkerpool::files_seen_by_importers(self))
+                .get(&other)
+                .zip(self.compiler_checker_pool().and_then(|pool| pool.diagnostics_slot(file)))
+                .is_some_and(|(&other, (file, _))| file < other)
     }
 
     fn diagnostics_slot(&self, file: P<SourceFile>) -> Option<(u32, bool)> {

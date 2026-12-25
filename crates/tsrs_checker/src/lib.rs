@@ -150,6 +150,7 @@ pub(crate) use inferrepeat::*;
 mod relater_2;
 mod sharedresults;
 mod steadymemo;
+mod thrownaway;
 mod typeonly;
 mod unioncache;
 mod uniontrace;

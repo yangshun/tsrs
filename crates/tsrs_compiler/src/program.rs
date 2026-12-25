@@ -298,6 +298,8 @@ pub struct Program {
     pub tsgo_import_adjacency: OnceLock<Arc<[Vec<usize>]>>,
     // tsrs-only: `checkerpool::import_circles`, built on first use.
     pub(crate) import_circles: OnceLock<FxHashMap<P<SourceFile>, P<SourceFile>>>,
+    // tsrs-only: `checkerpool::files_seen_by_importers`, built on first use.
+    pub(crate) files_seen_by_importers: OnceLock<FxHashMap<P<SourceFile>, usize>>,
     // tsrs-only: `ProgramOptions::checker_recycling`.
     pub(crate) checker_recycling: bool,
     canonical_diagnostics: bool,
@@ -332,6 +334,11 @@ impl std::ops::Deref for Program {
 }
 
 impl Program {
+    /// tsrs-only: `checkerpool::import_circles`.
+    pub(crate) fn import_circles(&self) -> &FxHashMap<P<SourceFile>, P<SourceFile>> {
+        self.import_circles.get_or_init(|| crate::checkerpool::import_circles(self))
+    }
+
     pub fn uses_canonical_diagnostics(&self) -> bool {
         self.canonical_diagnostics
             && !tsrs_core::compat::go_compatible_history()
@@ -653,6 +660,7 @@ pub fn new_program(ctx: &Context, opts: ProgramOptions) -> Result<&'static Progr
         tsgo_check_slots: OnceLock::new(),
         tsgo_import_adjacency: OnceLock::new(),
         import_circles: OnceLock::new(),
+        files_seen_by_importers: OnceLock::new(),
         checker_recycling: opts.checker_recycling,
         canonical_diagnostics: opts.canonical_diagnostics,
         suggestions_unread: opts.suggestions_unread,
@@ -940,6 +948,7 @@ impl Program {
             tsgo_check_slots: OnceLock::new(),
             tsgo_import_adjacency: OnceLock::new(),
             import_circles: OnceLock::new(),
+            files_seen_by_importers: OnceLock::new(),
             checker_recycling: false,
             canonical_diagnostics: self.canonical_diagnostics,
             suggestions_unread: self.suggestions_unread,

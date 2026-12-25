@@ -2894,7 +2894,7 @@ pub(crate) fn import_circles(program: &Program) -> FxHashMap<P<SourceFile>, P<So
     let visible_without_import: Vec<usize> = (0..n)
         .filter(|&i| {
             let file = files[i];
-            (!ast::is_external_or_common_js_module(file) || !file.module_augmentations().is_empty())
+            is_visible_without_import(file)
                 && !(targets[i].is_empty()
                     && (file.is_declaration_file.get() || ast::is_json_source_file(file)))
         })
@@ -2919,6 +2919,30 @@ pub(crate) fn import_circles(program: &Program) -> FxHashMap<P<SourceFile>, P<So
         }
     }
     circles
+}
+
+// Whether `file` declares something in the global scope or adds to another module.
+fn is_visible_without_import(file: P<SourceFile>) -> bool {
+    !ast::is_external_or_common_js_module(file) || !file.module_augmentations().is_empty()
+}
+
+// tsrs-only: the files that only a file that imports them, directly or not, can refer to, each with its index in the
+// program. The others declare something that is visible without an import, or are imported by such a file. Read by the
+// checker (thrownaway.rs).
+pub(crate) fn files_seen_by_importers(program: &Program) -> FxHashMap<P<SourceFile>, usize> {
+    let files = &program.files;
+    let targets = get_import_targets(program, false);
+    let mut seen_by_all: Vec<bool> =
+        files.iter().map(|&file| is_visible_without_import(file)).collect();
+    let mut work: Vec<usize> = (0..files.len()).filter(|&i| seen_by_all[i]).collect();
+    while let Some(i) = work.pop() {
+        for &target in &targets[i] {
+            if !std::mem::replace(&mut seen_by_all[target], true) {
+                work.push(target);
+            }
+        }
+    }
+    files.iter().enumerate().filter(|&(i, _)| !seen_by_all[i]).map(|(i, &file)| (file, i)).collect()
 }
 
 // tsrs-only (notes/perf-deep-files.md): the files at the top of the import graph, which their owner checks first and

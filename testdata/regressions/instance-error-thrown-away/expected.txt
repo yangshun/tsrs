@@ -1,0 +1,1 @@
+own.ts(2,31): error TS2313: Type parameter 'K' has a circular constraint.

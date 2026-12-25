@@ -1173,10 +1173,12 @@ impl Checker {
         }
         if !self.pop_type_resolution() {
             if let Some(declaration) = sig.declaration.get() {
+                let mapper = sig.mapper.get();
                 let type_node = declaration.type_node();
                 if let Some(type_node) = type_node {
-                    self.error(
-                        Some(type_node),
+                    self.error_of_instance(
+                        type_node,
+                        mapper,
                         &diagnostics::RETURN_TYPE_ANNOTATION_CIRCULARLY_REFERENCES_ITSELF,
                         &[],
                     );
@@ -1184,9 +1186,9 @@ impl Checker {
                     let name = ast::get_name_of_declaration(declaration);
                     if let Some(name) = name {
                         let name_text = tsrs_scanner::declaration_name_to_string(Some(name));
-                        self.error(Some(name), &diagnostics::X_0_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS, &[&name_text]);
+                        self.error_of_instance(name, mapper, &diagnostics::X_0_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS, &[&name_text]);
                     } else {
-                        self.error(Some(declaration), &diagnostics::FUNCTION_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS, &[]);
+                        self.error_of_instance(declaration, mapper, &diagnostics::FUNCTION_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS, &[]);
                     }
                 }
             }

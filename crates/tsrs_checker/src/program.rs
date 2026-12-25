@@ -91,6 +91,12 @@ pub trait Program: Send + Sync {
         self.source_files()[0]
     }
 
+    /// Not in Go: whether `file` comes before `other` in the program and cannot refer to what `other` declares
+    /// (thrownaway.rs). False if the program does not say.
+    fn is_before_and_cannot_see(&self, _file: P<SourceFile>, _other: P<SourceFile>) -> bool {
+        false
+    }
+
     /// Not in Go: whether nothing will ask this program's checkers for suggestion diagnostics (the CLI).
     fn suggestions_unread(&self) -> bool {
         false

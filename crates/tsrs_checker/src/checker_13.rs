@@ -4126,8 +4126,9 @@ impl Checker {
                 let error_node = Self::get_constraint_declaration(t);
                 if let Some(error_node) = error_node {
                     let type_string = self.type_to_string_exported(t);
-                    let diagnostic = self.error(
-                        Some(error_node),
+                    let diagnostic = self.error_of_instance(
+                        error_node,
+                        t.as_type_parameter().mapper.get(),
                         &diagnostics::TYPE_PARAMETER_0_HAS_A_CIRCULAR_CONSTRAINT,
                         &[&type_string],
                     );
