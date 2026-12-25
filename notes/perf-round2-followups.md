@@ -597,6 +597,10 @@ or a changed constraint before revisiting the approach.
     gives other answers for generics that refer to each other, and so does sharing variances between checkers
     (notes/perf-variance-on-demand.md). Sharing them saved up to 44% of the wall time, and a rule that is safe saves 0.1-3% of
     the CPU (notes/perf-shared-variances.md).
+  - Sharing more kinds of declaration types between `--fast` checkers, object literals among them: 11% less wall time
+    on t3code-server and 8% on opencode-core at 14 checkers, nothing at 4. The type of a literal needs a rule for every
+    place that can make it a second time, and reviews kept finding another one (notes/design-shared-results.md, section
+    10, with the condition for trying again).
   - Keeping the types of property accesses (`a.b.c`) that are checked again: notes/perf-call-resolution.md.
   - Passing over inference targets that mention no inferred type parameter, `--fast` only (notes/perf-fast-leave-out.md).
   - Formatting the arguments of a discarded error late: 1.6% of the samples on supabase-studio, 0.5-0.7% on t3code-server,

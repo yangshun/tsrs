@@ -427,6 +427,12 @@ union while one of its intersections is being tested (`keeps_reduced_union`); th
 What a property gets from such a union stays: `names: keyof Shape` read by the test is `"kind"` for good, where a later
 read would give all the names of the point.
 
+A message can name the union that tsgo kept. With `type Uni = Base & { c: "a" } | {}`, `type Base = { c: typeof w }` and
+`const w = sel<Uni>({ type: 1 })`, tsgo says that something is not assignable to type 'Uni', and `--fast` to type '{}', as tsgo
+does if `Uni` is used before. A call that is checked twice because its variable is circular can have the error with both
+texts (seen with `TSRS_TYPE_ONLY=0` only). If only the stored form makes a call fail, `--fast` loses an error that tsgo
+prints: 29 of 6,000 generated programs of one circular shape, none of which compiles with tsgo.
+
 ## 8. Small programs that `--fast` gets wrong (not fixed)
 
 From reviews of the December 2026 performance work. tsgo prints the same for each with 1, 2 and 4 checkers, and default

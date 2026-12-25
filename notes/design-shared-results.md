@@ -278,3 +278,143 @@ time: each checker owns all its types, so the read path costs nothing for checke
 `tsrs -p <config> --fast` shares, `TSRS_SHARED_RESULTS=0` turns it off, `TSRS_SHARED_RESULTS=1` turns it on outside a
 one-shot `--fast` compilation, `TSRS_SHARED_RESULTS=shadow` checks every import against a local computation, and
 `TSRS_SHARED_RESULTS_STATS=1` prints the totals of section 7.
+
+## 10. Wider sharing: built, measured, not landed (2026-12-25)
+
+A version that shares most repeated declaration types was built on 074d60b and left out. It gained only at 14 checkers,
+and the type of an object literal needed a rule for every place that could make it a second time. Functions named here
+that are not in the code were part of it.
+
+### What it shared
+
+- **More kinds** (`Desc`): the types of object literals with their members and index signatures (`Desc::Literal`), type nodes
+  (type literals, mapped types, deferred references), instantiations of those and of literals and functions, `typeof` a
+  declaration, aliases, type parameters, template literals, union origins.
+- **A literal has one owner:** the declaration whose expression contains it (`shared_results_literal_root`). Only the owner's
+  description has the members; others name the owner and the literal (`Desc::Part`).
+- **A more precise clean test:** the marker that a deferred generic call leaves, and a `flowTypeCache` read, count only if older
+  than the computation. Suggestions do not count. A report in an earlier file no longer stops publishing: the result
+  names the file, and only a checker that cannot change that file's reports takes it (`shared_results_may_import`).
+- **The declaration's own file** may import the type of its variable, and then does not compare the initializer with it
+  (`shared_results_type_for_initializer`).
+- **Refused:** a node that reads a local of the declaration or `this` of a literal (`shared_results_reads_own_types`); a
+  literal in a node that the importer evaluates, or in a parameter's default (`shared_results_evaluates_literal`); a
+  literal of a declaration that is not shared; anonymous types without a declaration; reverse mapped types.
+- **Not taken:** a result with a literal of a file that this checker owns, is checking or has checked. After taking one, it
+  never checks (steals) that file (`shared_results_skipped`).
+
+### Numbers
+
+074d60b against the patch, `--fast`, 4 vCPUs, builds without LTO; medians of per-round ratios, 7 to 13 rounds, quartiles in
+brackets. Projects marked * and opencode-core at 4 checkers: before the queue change below. Instructions: fixed
+assignment under qemu, an earlier state of the patch against d3749ce; the last two are single runs.
+
+| project | instructions, 14 | wall, 14 | CPU, 14 | RSS, 14 | wall, 4 | CPU, 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| t3code-server | -8.3% | -10.7% (-11.9..-10.4) | -11.0% | -6.5% | -1.4% (-1.7..-0.1) | -1.1% |
+| opencode-core | -5.9% | -7.6% (-8.4..-5.4) | -9.7% | -5.6% | -0.8% (-6.1..+6.1) | -2.6% |
+| cal-diy | -5.1% | -3.8% (-4.1..-2.4) | -4.1% | -4.8% | +1.1% (-0.8..+3.4) | -0.4% |
+| supabase-studio * | -0.7% | +0.9% (-1.5..+6.8) | +1.1% | -0.7% | +0.3% (+0.3..+0.8) | +0.2% |
+| mui-docs * | +0.2% | -0.5% (-2.9..+4.4) | -0.5% | +0.1% | -1.6% (-2.2..-0.3) | -0.7% |
+
+One run each at 14 checkers, before the queue change. The reasons come from another run than the totals.
+
+| | t3code-server | opencode-core | cal-diy | supabase-studio | mui-docs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| imported, 074d60b | 6,318 | 4,264 | 2,831 | 256 | 243 |
+| imported, patch | 13,691 | 7,725 | 7,233 | 771 | 328 |
+| not taken: literals of the own files | 1,051 | 408 | 670 | 16 | 32 |
+| not clean: after a circle or a limit | - | - | - | 24,820 | 605 |
+| not clean: read something unfinished | 162 | 1,639 | 42 | 130 | - |
+| node that reads types of its declaration | 116 | 444 | 87 | 6 | 16 |
+| literal of another declaration | 37 | 443 | 77 | 6 | - |
+| anonymous object without a declaration | 62 | 20 | 70 | - | 308 |
+
+So more kinds would not help supabase-studio: one circle or limit ends publishing for a checker.
+
+### Programs that broke a version of it
+
+`s` is the module shown first, `or` is `declare function or<A, B>(a: A, b: B): A | B`. The reading file needs a twin whose
+checker is busy first (long recursive type aliases), so that it imports. tsgo prints each type once, without `|`.
+
+1. **Parameter default.** `export function f(o = { n: 1 }) { return o; }`, read by
+   `(p: NonNullable<Parameters<typeof s.f>[0]>) => { const z: "z" = or(p, s.f(p)); }`.
+   tsgo: `Type '{ n: number; }' is not assignable to type '"z"'`. Broken: `Type '{ n: number; } | { n: number; }'`.
+2. **Closure, method, accessor or class of the result.**
+   `export function f() { const get = () => ({ n: 0 }); return { v: get(), get }; }`, read by
+   `const r = s.f(); const z: "z" = or(r.v, r.get());`. tsgo and broken: as in 1.
+3. **Closure that reads a local.** `function f() { const v = { n: 1 }; return { v, get: () => v }; } export const r = f();`,
+   read by `or(s.r.v, s.r.get())`. As in 1.
+4. **`this` of a literal.** `export const r = { n: 0, get self() { return this; } };`, read by `const z: "z" = s.r;`.
+   tsgo: `{ n: number; readonly self: ...; }`. Broken: `{ n: number; readonly self: { n: number; readonly self: ...; }; }`.
+5. **The checker imports, then checks the declaring file.**
+   `export function q(p: string[] = []) { const self = { add: (s: string) => q([...p, s]) }; log(self); return self; }`
+   with `declare function log(x: string): void`, in a file that is checked late. tsgo, TS2345 at `log(self)`:
+   `{ add: (s: string) => ...; }`. Broken: the return type is written out once more before `...`.
+6. **`isolatedDeclarations`.** `export function u() { const a = { c: "x" }; return { p: { a: a }, l: [a] as const }; }`.
+   tsgo: TS9013 at the value `a` and TS9039 at the `a` in the tuple. Broken: both are missing for some functions.
+7. **Declaration files.** `export function u() { const a = { c: "x" }; return struct({ p: { a: a } }); }` with
+   `struct<const F>(f: F): Schema<F>`, and `export const all = { u: u() } as const;`, whose type another file exports.
+   tsgo: `readonly p: { a: { c: string } }`. Broken: `readonly p: { readonly a: { c: string } }`.
+8. **Spread in a compared expression.** Broken by the rule for 6 and 7, which took two types of one literal as one. The
+   printer compares a parameter's type with the type of its default, which it finds again
+   (`pseudo_type_equivalent_to_type`). `{ x, ...y }` is a new type each time, in tsgo too, so there they differ.
+   The smallest program found has about 40 lines. At its core is `const e = { b: { c: x, ...(x as any as { d: 1 }) } }`
+   and `function g(o = { k: e }) {}`, in a type long enough to be cut: tsgo cut at `k0: ...;`, broken wrote
+   `k0: { k3: ...; k2: ...; };`. The literal must lie outside the expression, or in a function or class in it, to be one
+   type.
+9. **A name in a body.** An attempt to compute what a wanted result names while waiting for it:
+   `export function root() { return heavy({ k: 1 }); } export const k = root().v.k;`. The property name `k` was taken for the
+   constant `k`, whose type needs `root`. tsgo: no error. Broken: TS7022 and TS7023, and real errors were lost.
+
+Cases 1, 2, 5, 6 and 7 came from review with generated modules, after the suites had passed. Case 8 came from random
+modules, about one in 350. The conformance and regression suites found none of them.
+
+### The queue
+
+A checker must not steal a file with a literal whose type it imported (case 5). A thief takes the last file of a queue
+(`FileQueue::take`). First, a thief that had to avoid that file passed over the whole queue, so one such file kept all files
+before it from the thief, which went idle. cal-diy at 4 checkers: +13.0% wall time (+11.0..+14.1, 21 rounds) with the same
+CPU, against +3.0% without the rule.
+
+The fix: a flag per position (`FileQueue::taken`), and whoever sets it first has the file. A thief takes the last position
+that is not taken and that it need not avoid (`FileQueue::back`, `take_back`). If that is the end of the range, the range
+shrinks too; the owner skips taken positions (`take_front`). With nothing to avoid, the order is as before. cal-diy: +1.1%.
+Without such a rule nothing is avoided, so the queue in the code needs no change.
+
+### Tried and dropped on the way
+
+Instructions against 7d52c84, an earlier state.
+
+- **Sharing nothing while something is unfinished**, whether it is read or not. Instructions at 14 checkers against 7d52c84:
+  t3code-server -9.8% instead of -11.5%, opencode-core -0.2% instead of -7.4%, cal-diy -5.3% instead of -5.2%. Only while a
+  member table is completed, importing included: -9.7%, -5.6% and -5.3%. The rule that was used costs nothing of that
+  kind: refuse a result only if something unfinished was open before its computation and the computation read a
+  provisional answer.
+- **Results of a circle that lies inside their own computation** (not published, as `popTypeResolution` returned false).
+  With them, opencode-core: CPU -1.1, -2.9 and -4.2% at 4, 8 and 16 checkers, wall time +9.9, -4.5 and -6.2%. What such a
+  circle gives depends on where a checker enters it.
+- **Instantiations of aliases** that are conditional or indexed access types: a wrong type on mui-docs
+  (`OverridableStringUnion`), whose text and identity depend on the alias a checker met first.
+- **Helping.** A checker that found another one computing a result computed declarations that the wanted one names, and then
+  waited. Wrong: a name in a body can be a property that is also the name of an unrelated constant, whose type needs
+  the wanted one, which is on the resolution stack already. Correct programs got TS7022 and TS7023, and real errors were
+  lost, in 29 of 40 runs of a program like case 9.
+- **Waiting without helping** (at 53c59aa): less CPU, but 3.1% more wall time on t3code-server and 2.0% on opencode-core at
+  4 checkers. Replays of 14 checkers show that nearly all repeated results are finished when they are needed.
+- **Type aliases.** An error in evaluating one (TS2589) is reported by every checker that evaluates it, at the place that
+  asked. An importer reported nothing.
+
+### When to try again
+
+Any one of these would remove the need for a rule per place that evaluates a literal:
+
+- Checkers share finished types instead of rebuilding them, so that an imported literal is the same object everywhere.
+- An importer never evaluates any part of an imported declaration: the description also has the types of its parameters,
+  closures, members and locals, and the checks of the declaring file and the declaration printer read those.
+- Each literal has one type per checker, node and version, wherever tsgo has one, and a new one wherever tsgo makes a new one.
+  The object literal check would have to know which of its callers cache the result in tsgo.
+
+Before landing it: random modules by the thousand without a wrong one at 2, 4, 8 and 14 checkers, with errors, declaration
+files, `isolatedDeclarations` and `--incremental` compared; the last version had 300. A gain at 4 checkers, or a use where
+14 matter, would make the risk worth more.
