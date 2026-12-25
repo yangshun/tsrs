@@ -727,13 +727,16 @@ impl Checker {
         }
     }
 
-    /// Clears the flow and inference memos after a cached value they may have read is replaced.
+    /// Clears the memos after a cached value they may have read is replaced.
     #[cold]
     pub(crate) fn forget_answers(&mut self) {
         self.flow_memo.forget();
         self.flow_memo.taint(0); // active frames may have read the old value
         self.infer_memo.forget();
-        self.steady_memo.forget();
+        self.expression_memo.forget();
+        self.forget_indexed_access_memo();
+        // The memos that keep the epoch with each answer: contextual types and property types of large unions.
+        self.members_reset_epoch += 1;
     }
 
     /// Go's `saveFlowTypeCache := c.flowTypeCache; c.flowTypeCache = nil`, with the memo's bookkeeping.

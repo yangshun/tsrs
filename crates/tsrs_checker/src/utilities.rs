@@ -60,7 +60,12 @@ pub(crate) fn has_readonly_modifier(node: P<Node>) -> bool {
 // utilities.go:71
 pub(crate) fn is_static_private_identifier_property(s: P<Symbol>) -> bool {
     match s.value_declaration() {
-        Some(vd) => ast::is_private_identifier_class_element_declaration(vd) && ast::is_static(vd),
+        // tsrs: a private name's symbol has an internal name; the declaration is mostly not in cache.
+        Some(vd) => {
+            s.name().as_bytes().first() == Some(&ast::INTERNAL_SYMBOL_NAME_PREFIX_BYTE)
+                && ast::is_private_identifier_class_element_declaration(vd)
+                && ast::is_static(vd)
+        }
         None => false,
     }
 }

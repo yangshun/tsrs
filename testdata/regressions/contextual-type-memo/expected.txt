@@ -1,0 +1,29 @@
+index.ts(8,7): error TS2322: Type '"wide"' is not assignable to type '"narrow"'.
+index.ts(11,161): error TS2322: Type 'string' is not assignable to type 'number'.
+index.ts(11,182): error TS2322: Type '{ deep: { list: (string | number)[]; }; }' is not assignable to type 'string'.
+index.ts(12,7): error TS2322: Type '"lit"' is not assignable to type '"other"'.
+index.ts(13,7): error TS2322: Type '{ readonly deep: { readonly list: readonly ["p", 1]; }; }' is not assignable to type '{ deep: { list: ["z"]; }; }'.
+  The types of 'deep.list' are incompatible between these types.
+    The type 'readonly ["p", 1]' is 'readonly' and cannot be assigned to the mutable type '["z"]'.
+index.ts(14,7): error TS2322: Type '{ deep: { list: (string | number)[]; }; }' is not assignable to type '{ deep: { list: string; }; }'.
+  The types of 'deep.list' are incompatible between these types.
+    Type '(string | number)[]' is not assignable to type 'string'.
+index.ts(18,100): error TS2322: Type '"y"' is not assignable to type '"x"'.
+index.ts(18,108): error TS2322: Type 'false' is not assignable to type 'true'.
+index.ts(19,78): error TS2322: Type '"w"' is not assignable to type '"x"'.
+index.ts(22,41): error TS2339: Property 'toUpperCase' does not exist on type 'number'.
+index.ts(23,39): error TS2551: Property 'toFixed' does not exist on type 'string'. Did you mean 'fixed'?
+index.ts(24,18): error TS2322: Type 'string' is not assignable to type 'number | "x" | "y"'.
+index.ts(25,46): error TS2322: Type 'number' is not assignable to type 'string'.
+index.ts(28,57): error TS2418: Type of computed property's value is '"z"', which is not assignable to type '"x"'.
+index.ts(28,69): error TS2322: Type 'number' is not assignable to type 'string'.
+index.ts(31,106): error TS2322: Type '"r"' is not assignable to type '"l"'.
+index.ts(31,111): error TS2322: Type '"l"' is not assignable to type '"r"'.
+index.ts(31,130): error TS2322: Type '"lief"' is not assignable to type '"leaf" | "node"'.
+index.ts(31,164): error TS2322: Type 'string' is not assignable to type 'number'.
+index.ts(35,7): error TS2322: Type '"off" | "offf"' is not assignable to type '"on"'.
+  Type '"off"' is not assignable to type '"on"'.
+index.ts(35,80): error TS2322: Type '(e: { go: "on"; }) => "on"' is not assignable to type '(e: { go: "on"; }) => "off" | "offf"'.
+  Type '"on"' is not assignable to type '"off" | "offf"'.
+index.ts(39,39): error TS2322: Type '"deeep"' is not assignable to type '"deep"'.
+index.ts(39,63): error TS2322: Type 'number' is not assignable to type 'string'.

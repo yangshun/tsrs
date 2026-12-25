@@ -1932,6 +1932,8 @@ impl Checker {
         let context_node = Self::get_context_node(node).unwrap();
         self.push_contextual_type(context_node, Some(contextual_type), false /*isCache*/);
         self.push_inference_context(context_node, inference_context);
+        // The node is checked with its own inference context on the stack.
+        self.contextual_memos.last_mut().unwrap().inference_depth += 1;
         let mut t = self.check_expression_ex(
             node,
             check_mode
@@ -2310,7 +2312,9 @@ impl Checker {
     // checker.go:7903
     fn check_expression_worker(&mut self, node: P<Node>, check_mode: CheckMode) -> P<Type> {
         match node.kind() {
-            Kind::Identifier => self.check_identifier(node, check_mode),
+            Kind::Identifier => {
+                self.check_expression_memo(node, |c| c.check_identifier(node, check_mode))
+            }
             Kind::PrivateIdentifier => self.check_private_identifier_expression(node),
             Kind::ThisKeyword => self.check_this_expression(node),
             Kind::SuperKeyword => self.check_super_expression(node),
@@ -2342,7 +2346,9 @@ impl Checker {
             Kind::ArrayLiteralExpression => self.check_array_literal(node, check_mode),
             Kind::ObjectLiteralExpression => self.check_object_literal(node, check_mode),
             Kind::PropertyAccessExpression => {
-                self.check_property_access_expression(node, check_mode, false /*writeOnly*/)
+                self.check_expression_memo(node, |c| {
+                    c.check_property_access_expression(node, check_mode, false /*writeOnly*/)
+                })
             }
             Kind::QualifiedName => self.check_qualified_name(node, check_mode),
             Kind::ElementAccessExpression => self.check_indexed_access(node, check_mode),
@@ -2687,7 +2693,7 @@ impl Checker {
             vec![TupleElementInfo::default(); elements.len()];
         self.push_cached_contextual_type(node);
         let in_destructuring_pattern = is_assignment_target(node);
-        let in_const_context = self.is_const_context(node);
+        let in_const_context = self.is_const_context_of_literal(node);
         let contextual_type = self.get_apparent_type_of_contextual_type(node, ContextFlags::None);
         let in_tuple_context = is_spread_into_call_or_new(node)
             || contextual_type.is_some_and(|contextual_type| {

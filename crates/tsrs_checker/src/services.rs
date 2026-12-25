@@ -273,7 +273,7 @@ impl Checker {
                     let prop = self.create_union_or_intersection_property(
                         union_type,
                         p.name(),
-                        false,      /*skipObjectFunctionPropertyAugment*/
+                        false, /*skipObjectFunctionPropertyAugment*/
                     );
                     // May be undefined if the property is private
                     if let Some(prop) = prop {
@@ -480,7 +480,10 @@ impl Checker {
                 ancestor_node =
                     ast::find_ancestor(an.parent(), ast::is_call_like_or_function_like_expression);
             }
+            // tsrs: what is kept from before or inside depends on the signatures and types replaced here.
+            self.forget_kept_types();
             let result = f(self);
+            self.forget_kept_types();
             for (signature_links, resolved_signature) in cached_resolved_signatures {
                 signature_links.resolved_signature.set(resolved_signature);
             }

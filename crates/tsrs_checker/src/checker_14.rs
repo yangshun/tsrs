@@ -2453,23 +2453,26 @@ impl Checker {
             Kind::BinaryExpression => {
                 self.get_contextual_type_for_binary_operand(node, context_flags)
             }
-            Kind::PropertyAssignment | Kind::ShorthandPropertyAssignment => {
-                self.get_contextual_type_for_object_literal_element(parent, context_flags)
-            }
+            Kind::PropertyAssignment | Kind::ShorthandPropertyAssignment => self
+                .get_contextual_type_for_element_memo(parent, context_flags, |c| {
+                    c.get_contextual_type_for_object_literal_element(parent, context_flags)
+                }),
             Kind::SpreadAssignment => {
                 self.get_contextual_type(parent.parent().unwrap(), context_flags)
             }
             Kind::ArrayLiteralExpression => {
-                let t = self.get_apparent_type_of_contextual_type(parent, context_flags);
-                let element_index = index_of_node(parent.elements(), node)?;
-                let (first_spread_index, last_spread_index) = self.get_spread_indices(parent);
-                self.get_contextual_type_for_element_expression(
-                    t,
-                    element_index,
-                    Some(parent.elements().len()),
-                    first_spread_index,
-                    last_spread_index,
-                )
+                self.get_contextual_type_for_element_memo(node, context_flags, |c| {
+                    let t = c.get_apparent_type_of_contextual_type(parent, context_flags);
+                    let element_index = index_of_node(parent.elements(), node)?;
+                    let (first_spread_index, last_spread_index) = c.get_spread_indices(parent);
+                    c.get_contextual_type_for_element_expression(
+                        t,
+                        element_index,
+                        Some(parent.elements().len()),
+                        first_spread_index,
+                        last_spread_index,
+                    )
+                })
             }
             Kind::ConditionalExpression => {
                 self.get_contextual_type_for_conditional_operand(node, context_flags)
@@ -2487,9 +2490,10 @@ impl Checker {
             Kind::JsxExpression => {
                 self.get_contextual_type_for_jsx_expression(parent, context_flags)
             }
-            Kind::JsxAttribute | Kind::JsxSpreadAttribute => {
-                self.get_contextual_type_for_jsx_attribute(parent, context_flags)
-            }
+            Kind::JsxAttribute | Kind::JsxSpreadAttribute => self
+                .get_contextual_type_for_element_memo(parent, context_flags, |c| {
+                    c.get_contextual_type_for_jsx_attribute(parent, context_flags)
+                }),
             Kind::JsxOpeningElement | Kind::JsxSelfClosingElement => {
                 self.get_contextual_jsx_element_attributes_type(parent, context_flags)
             }

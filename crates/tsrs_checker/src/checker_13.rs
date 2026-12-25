@@ -2877,7 +2877,8 @@ impl Checker {
     /// mapped-type lookup shows no member while it creates one, so the memo is neither read nor written while one is
     /// in progress (`members_resolving`). The members of a class or interface are also reset in two places
     /// (`get_base_types` and, under `--fast`, `canonicalize_base_type_cycles`), and TypeScript then reads them again:
-    /// both empty the memo (`forget_indexed_access_memo`), and a call during which that happened is not stored.
+    /// both empty the memo (`forget_indexed_access_memo`), as does `forget_answers` when the type of a property is
+    /// replaced, and a call during which that happened is not stored.
     /// `TSRS_IA_MEMO=0` turns it off, `=shadow` computes every hit again and panics on a different answer.
     fn get_indexed_access_type_by_union_memoized(
         &mut self,
@@ -2934,8 +2935,8 @@ impl Checker {
         result
     }
 
-    /// Empties `indexed_access_union_memo` when members it may have read are reset, so that the accesses are
-    /// resolved again from the new members, as TypeScript resolves every such access.
+    /// Empties `indexed_access_union_memo` when members or types it may have read are reset or replaced, so that the
+    /// accesses are resolved again from the new ones, as TypeScript resolves every such access.
     pub(crate) fn forget_indexed_access_memo(&mut self) {
         self.indexed_access_union_memo.clear();
         self.index_type_memo.clear();

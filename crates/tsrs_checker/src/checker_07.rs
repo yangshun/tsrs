@@ -603,7 +603,7 @@ impl Checker {
         {
             contextual_type_has_pattern = true;
         }
-        let in_const_context = self.is_const_context(node);
+        let in_const_context = self.is_const_context_of_literal(node);
         let mut check_flags = CheckFlags::empty();
         if in_const_context {
             check_flags = CheckFlags::Readonly;
@@ -1229,7 +1229,11 @@ impl Checker {
     // checker.go:13798
     pub fn is_spreadable_property(prop: P<Symbol>) -> bool {
         let declarations = prop.declarations();
-        !declarations.iter().any(|&d| ast::is_private_identifier_class_element_declaration(d))
+        // tsrs: a private name's symbol has an internal name; the declarations are mostly not in cache.
+        (prop.name().as_bytes().first() != Some(&ast::INTERNAL_SYMBOL_NAME_PREFIX_BYTE)
+            || !declarations
+                .iter()
+                .any(|&d| ast::is_private_identifier_class_element_declaration(d)))
             && !prop.flags().intersects(
                 SymbolFlags::Method | SymbolFlags::GetAccessor | SymbolFlags::SetAccessor,
             )
@@ -1333,6 +1337,10 @@ impl Checker {
                 | Kind::TemplateSpan => parent.parent().unwrap(),
                 _ => return (false, node_contextual_type),
             };
+            // tsrs: the literal being checked already knows whether it is in a const context (contextualmemo.rs).
+            if let Some(is_const_context) = self.known_const_context(current) {
+                return (is_const_context, node_contextual_type);
+            }
         }
     }
 

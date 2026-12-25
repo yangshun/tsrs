@@ -101,6 +101,22 @@ pub struct ContextualInfo {
     pub(crate) is_cache: bool,
 }
 
+/// tsrs-only: answers about the node of one `ContextualInfo` that later requests repeat while it is on the stack
+/// (contextualmemo.rs).
+#[derive(Clone, Copy)]
+pub(crate) struct ContextualMemo {
+    /// Length of `inference_context_infos` while the node itself is checked; answers are kept and used only then.
+    pub(crate) inference_depth: u32,
+    /// `members_reset_epoch` the answers belong to.
+    pub(crate) epoch: u32,
+    /// `get_apparent_type_of_contextual_type` of a literal or JSX attribute list.
+    pub(crate) apparent: Option<(P<Node>, crate::contextualmemo::Kept<Option<P<Type>>>)>,
+    /// The contextual type of the element (property, array element or JSX attribute) asked about last.
+    pub(crate) element: Option<(P<Node>, crate::contextualmemo::Kept<Option<P<Type>>>)>,
+    /// `is_const_context` of the node.
+    pub(crate) const_context: Option<crate::contextualmemo::Kept<bool>>,
+}
+
 // InferenceContextInfo
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1407,7 +1423,8 @@ pub struct Checker {
     /// constituents, computed in Go's order as far as the deeply-nested tests have needed them.
     pub(crate) intersection_recursion_ids:
         FxHashMap<P<Type>, crate::relater_1::IntersectionRecursionKeys>,
-    /// Bumped whenever a type's resolved members are reset (`get_base_types`, `canonicalize_base_type_cycles`).
+    /// Bumped whenever a type's resolved members are reset (`get_base_types`, `canonicalize_base_type_cycles`) or a
+    /// cached type or relation result is replaced (`forget_answers`).
     pub(crate) members_reset_epoch: u32,
     /// Structured type member resolutions in progress, counting a lazy mapped-type member or index-info lookup
     /// (`get_lazy_mapped_type_member`, `get_lazy_mapped_type_index_infos`) as one: while any is, a member table may be
@@ -1554,6 +1571,12 @@ pub struct Checker {
     pub(crate) flow_node_post_super: FxHashMap<P<FlowNode>, bool>,
     pub(crate) renamed_binding_elements_in_types: Vec<P<Node>>,
     pub(crate) contextual_infos: Vec<ContextualInfo>,
+    /// tsrs-only: parallel to `contextual_infos`.
+    pub(crate) contextual_memos: Vec<ContextualMemo>,
+    /// tsrs-only: types of identifiers and property accesses (expressionmemo.rs).
+    pub(crate) expression_memo: crate::expressionmemo::ExpressionMemo,
+    /// tsrs-only: contextual types asked for with an empty contextual type stack (contextualmemo.rs).
+    pub(crate) settled_contextual_types: Vec<Option<crate::contextualmemo::SettledContextualType>>,
     pub(crate) inference_context_infos: Vec<InferenceContextInfo>,
     pub(crate) awaited_type_stack: Vec<P<Type>>,
     pub(crate) reverse_mapped_source_stack: Vec<P<Type>>,
@@ -2069,6 +2092,9 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         flow_node_post_super: FxHashMap::default(),
         renamed_binding_elements_in_types: Vec::new(),
         contextual_infos: Vec::new(),
+        contextual_memos: Vec::new(),
+        expression_memo: crate::expressionmemo::ExpressionMemo::default(),
+        settled_contextual_types: Vec::new(),
         inference_context_infos: Vec::new(),
         awaited_type_stack: Vec::new(),
         reverse_mapped_source_stack: Vec::new(),
@@ -2655,6 +2681,9 @@ impl Checker {
             flow_node_post_super: FxHashMap::default(),
             renamed_binding_elements_in_types: Vec::new(),
             contextual_infos: Vec::new(),
+            contextual_memos: Vec::new(),
+            expression_memo: crate::expressionmemo::ExpressionMemo::default(),
+            settled_contextual_types: Vec::new(),
             inference_context_infos: Vec::new(),
             awaited_type_stack: Vec::new(),
             reverse_mapped_source_stack: Vec::new(),
@@ -3567,8 +3596,9 @@ pub struct ConstructorAccessibilityError {
 #[derive(Clone, Default)]
 pub struct CallState {
     pub(crate) node: Option<P<Node>>,
-    pub(crate) type_arguments: Vec<P<Node>>,
-    pub(crate) args: Vec<P<Node>>,
+    pub(crate) type_arguments: &'static [P<Node>],
+    /// tsrs: the call's own argument list unless it has a spread or is not a plain call.
+    pub(crate) args: std::borrow::Cow<'static, [P<Node>]>,
     pub(crate) candidates: Vec<P<Signature>>,
     pub(crate) arg_check_mode: CheckMode,
     pub(crate) is_single_non_generic_candidate: bool,

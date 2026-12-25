@@ -49,36 +49,39 @@ impl Checker {
 
     // Returns the effective arguments for an expression that works like a function invocation.
     // checker.go:30531
-    pub(crate) fn get_effective_call_arguments(&mut self, node: P<Node>) -> Vec<P<Node>> {
+    pub(crate) fn get_effective_call_arguments(
+        &mut self,
+        node: P<Node>,
+    ) -> std::borrow::Cow<'static, [P<Node>]> {
         if ast::is_jsx_opening_fragment(node) {
             // This attributes Type does not include a children property yet, the same way a fragment created with <React.Fragment> does not at this stage
             let t = self.empty_fresh_jsx_object_type;
-            return vec![self.create_synthetic_expression(node, t, false, None)];
+            return vec![self.create_synthetic_expression(node, t, false, None)].into();
         } else if ast::is_tagged_template_expression(node) {
             let template = node.as_tagged_template_expression().template;
             let t = self.get_global_template_strings_array_type();
             let first_arg = self.create_synthetic_expression(template, t, false, None);
             if !ast::is_template_expression(template) {
-                return vec![first_arg];
+                return vec![first_arg].into();
             }
             let spans = template.as_template_expression().template_spans.nodes();
             let mut args = Vec::with_capacity(spans.len() + 1);
             args.push(first_arg);
             args.extend(spans.iter().map(|span| span.expression().unwrap()));
-            return args;
+            return args.into();
         } else if ast::is_decorator(node) {
-            return self.get_effective_decorator_arguments(node);
+            return self.get_effective_decorator_arguments(node).into();
         } else if ast::is_binary_expression(node) {
             // Handles instanceof operator
-            return vec![node.as_binary_expression().left];
+            return vec![node.as_binary_expression().left].into();
         } else if ast::is_jsx_opening_like_element(node) {
             if !node.attributes().unwrap().properties().is_empty()
                 || (ast::is_jsx_opening_element(node)
                     && !node.parent().unwrap().children().nodes().is_empty())
             {
-                return vec![node.attributes().unwrap()];
+                return vec![node.attributes().unwrap()].into();
             }
-            return Vec::new();
+            return Vec::new().into();
         }
         let args = node.arguments();
         let spread_index = Self::get_spread_argument_index(args);
@@ -120,9 +123,9 @@ impl Checker {
                     effective_args.push(arg);
                 }
             }
-            return effective_args;
+            return effective_args.into();
         }
-        args.to_vec()
+        args.into()
     }
 
     // checker.go:30597
@@ -1129,6 +1132,23 @@ impl Checker {
         node: P<Node>,
         context_flags: ContextFlags,
     ) -> Option<P<Type>> {
+        // tsrs: every member of a literal asks for this again (contextualmemo.rs).
+        if context_flags == ContextFlags::None
+            && let Some(index) = self.contextual_memo_index(node)
+        {
+            return self.get_apparent_type_of_contextual_type_memo(node, index);
+        }
+        if self.contextual_infos.is_empty() && self.inference_context_infos.is_empty() {
+            return self.get_apparent_type_of_contextual_type_settled(node, context_flags);
+        }
+        self.get_apparent_type_of_contextual_type_worker(node, context_flags)
+    }
+
+    pub(crate) fn get_apparent_type_of_contextual_type_worker(
+        &mut self,
+        node: P<Node>,
+        context_flags: ContextFlags,
+    ) -> Option<P<Type>> {
         let contextual_type = if ast::is_object_literal_method(node) {
             self.get_contextual_type_for_object_literal_method(node, context_flags)
         } else {
@@ -1417,11 +1437,13 @@ impl Checker {
         is_cache: bool,
     ) {
         self.contextual_infos.push(ContextualInfo { node, t, is_cache });
+        self.push_contextual_memo();
     }
 
     // checker.go:31369
     pub(crate) fn pop_contextual_type(&mut self) {
         self.contextual_infos.pop();
+        self.contextual_memos.pop();
     }
 
     // checker.go:31375
@@ -1430,6 +1452,7 @@ impl Checker {
         node: P<Node>,
         include_caches: bool,
     ) -> Option<usize> {
+        self.expression_memo.note_context_read();
         for (i, info) in self.contextual_infos.iter().enumerate() {
             if node == info.node && (include_caches || !info.is_cache) {
                 return Some(i);
@@ -1553,6 +1576,7 @@ impl Checker {
 
     // checker.go:31454
     pub(crate) fn get_inference_context(&self, node: P<Node>) -> Option<P<InferenceContext>> {
+        self.expression_memo.note_context_read();
         if let Some(result) = self.inference_context_infos.iter().rev().into_iter().find_map(|v| {
             if crate::is_node_descendant_of(Some(node), v.node) { Some(v.context) } else { None }
         }) {
@@ -2251,6 +2275,11 @@ impl Checker {
         // control flow analysis an opportunity to narrow it further. For example, for a reference of a type
         // parameter type 'T extends string | undefined' with a contextual type 'string', we substitute
         // 'string | undefined' to give control flow analysis the opportunity to narrow to type 'string'.
+        if t.flags().intersects(TypeFlags::Instantiable | TypeFlags::UnionOrIntersection)
+            && self.maybe_type_of_kind(t, TypeFlags::Instantiable)
+        {
+            self.expression_memo.note_context_read();
+        }
         let substitute_constraints = !check_mode.intersects(CheckMode::Inferential)
             && self.some_generic_type_with_union_constraint(t)
             && (self.is_constraint_position(t, reference)

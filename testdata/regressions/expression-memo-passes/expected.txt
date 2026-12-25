@@ -1,0 +1,89 @@
+index.ts(12,15): error TS2322: Type 'T & {}' is not assignable to type 'number'.
+index.ts(12,34): error TS2322: Type 'string' is not assignable to type 'number'.
+index.ts(14,13): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+index.ts(14,25): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+index.ts(14,39): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+index.ts(15,28): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+index.ts(15,40): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+index.ts(20,33): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number | undefined' is not assignable to parameter of type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
+index.ts(22,81): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'number | undefined' is not assignable to parameter of type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
+index.ts(23,14): error TS18048: 'o.next' is possibly 'undefined'.
+index.ts(23,14): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number' is not assignable to parameter of type 'string'.
+      Type 'number' is not assignable to type 'string'.
+index.ts(25,11): error TS2322: Type '(string | number | undefined)[] | undefined' is not assignable to type 'boolean'.
+  Type 'undefined' is not assignable to type 'boolean'.
+index.ts(26,17): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number | undefined' is not assignable to parameter of type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
+index.ts(28,75): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number' is not assignable to parameter of type 'string'.
+      Type 'number' is not assignable to type 'string'.
+index.ts(28,145): error TS2339: Property 'c' does not exist on type '{ a: string | number; }'.
+index.ts(29,24): error TS2448: Block-scoped variable 'z' used before its declaration.
+index.ts(29,24): error TS2454: Variable 'z' is used before being assigned.
+index.ts(29,46): error TS2448: Block-scoped variable 'w' used before its declaration.
+index.ts(29,46): error TS2454: Variable 'w' is used before being assigned.
+index.ts(29,85): error TS2339: Property 'missing' does not exist on type 'string'.
+index.ts(29,101): error TS2339: Property 'missing' does not exist on type 'string'.
+index.ts(31,6): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type '{ x: number; }' is not assignable to parameter of type 'string'.
+index.ts(31,15): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number' is not assignable to parameter of type 'string'.
+      Type 'number' is not assignable to type 'string'.
+index.ts(32,68): error TS2565: Property 'j' is used before being assigned.
+index.ts(32,89): error TS2565: Property 'k' is used before being assigned.
+index.ts(32,110): error TS2565: Property 'j' is used before being assigned.
+index.ts(32,127): error TS2540: Cannot assign to 'k' because it is a read-only property.
+index.ts(32,166): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'boolean' is not assignable to parameter of type 'string'.
+index.ts(33,43): error TS2454: Variable 'v' is used before being assigned.
+index.ts(38,36): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number' is not assignable to parameter of type 'string'.
+      Type 'number' is not assignable to type 'string'.
+index.ts(38,187): error TS2322: Type 'string' is not assignable to type 'number'.
+index.ts(39,7): error TS2322: Type 'number | boolean' is not assignable to type 'boolean'.
+  Type 'number' is not assignable to type 'boolean'.
+index.ts(39,80): error TS2345: Argument of type 'number | boolean' is not assignable to parameter of type 'string'.
+  Type 'number' is not assignable to type 'string'.
+index.ts(45,66): error TS2322: Type 'string' is not assignable to type 'number'.
+index.ts(48,30): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type '{ k: "b"; v: number; }' is not assignable to parameter of type '{ k: "a"; v: string; }'.
+      Types of property 'k' are incompatible.
+        Type '"b"' is not assignable to type '"a"'.
+index.ts(55,15): error TS7022: 'c' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+index.ts(55,39): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number | boolean' is not assignable to parameter of type 'string'.
+      Type 'number' is not assignable to type 'string'.
+index.ts(55,47): error TS7022: 'd' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+index.ts(55,71): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'string | number | boolean' is not assignable to parameter of type 'string'.
+      Type 'number' is not assignable to type 'string'.
+index.ts(57,15): error TS2322: Type 'string | number | boolean' is not assignable to type 'never'.
+  Type 'string' is not assignable to type 'never'.
+index.ts(57,29): error TS2322: Type 'string | number | boolean' is not assignable to type 'never'.
+  Type 'string' is not assignable to type 'never'.
+index.ts(57,43): error TS2322: Type 'any' is not assignable to type 'never'.
+index.ts(59,11): error TS2322: Type 'string | number | boolean' is not assignable to type 'never'.
+  Type 'string' is not assignable to type 'never'.

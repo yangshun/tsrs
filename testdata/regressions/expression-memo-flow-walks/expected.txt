@@ -1,0 +1,10 @@
+assigned-literals.ts(5,28): error TS2339: Property 'missing' does not exist on type '{ n: number; }'.
+assigned-literals.ts(13,15): error TS2339: Property 'missing' does not exist on type '{ fn: () => void; } | { fn: () => void; }'.
+  Property 'missing' does not exist on type '{ fn: () => void; }'.
+assigned-literals.ts(19,15): error TS2339: Property 'missing' does not exist on type '{ e: E; } | { e: E; }'.
+  Property 'missing' does not exist on type '{ e: E; }'.
+assigned-literals.ts(25,15): error TS2339: Property 'missing' does not exist on type '{ n: number; } | { n: number; }'.
+  Property 'missing' does not exist on type '{ n: number; }'.
+finally.ts(8,61): error TS2366: Function lacks ending return statement and return type does not include 'undefined'.
+finally.ts(25,63): error TS2366: Function lacks ending return statement and return type does not include 'undefined'.
+finally.ts(42,36): error TS2355: A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.

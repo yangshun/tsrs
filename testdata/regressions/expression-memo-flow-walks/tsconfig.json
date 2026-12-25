@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"noEmit":true,"target":"es2022","noImplicitReturns":true,"allowUnreachableCode":false,"types":[]},"files":["assigned-literals.ts","finally.ts"]}
