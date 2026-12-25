@@ -45,6 +45,8 @@ pub(crate) struct EffectMark {
     pub(crate) too_complex_reports: u32,
     pub(crate) resolution_cycles: u32,
     pub(crate) members_reset_epoch: u32,
+    /// Reads of unfinished or provisional state (flowmemo.rs).
+    pub(crate) taints: u32,
 }
 
 /// tsrs-only (`--fast`): 2-hit steady-state memo entry that preserves steady-state instantiation counts.
@@ -2508,6 +2510,10 @@ impl Checker {
         }
     }
 
+    /// tsrs-only (`--fast`): whether the evaluation since `mark` may count toward a `SteadyMemoEntry`. A hit adds the
+    /// instantiations the evaluation made and does nothing else, so the evaluation must have reported nothing, reset
+    /// no members, checked no expression (that starts `instantiation_count` over, as every later evaluation would:
+    /// `testdata/regressions/keyof-cross-product-count-reset`) and read no state that a later one could find finished.
     #[inline]
     pub(crate) fn steady_memo_clean(&self, mark: EffectMark) -> bool {
         self.member_tables_resolving == 0
@@ -2517,6 +2523,8 @@ impl Checker {
             && self.too_complex_reports == mark.too_complex_reports
             && self.resolution_cycles == mark.resolution_cycles
             && self.members_reset_epoch == mark.members_reset_epoch
+            && self.expression_checks == mark.expression_checks
+            && self.flow_memo.taints == mark.taints
     }
 
     #[inline]
@@ -2971,6 +2979,7 @@ impl Checker {
             too_complex_reports: self.too_complex_reports,
             resolution_cycles: self.resolution_cycles,
             members_reset_epoch: self.members_reset_epoch,
+            taints: self.flow_memo.taints,
         }
     }
 
@@ -2982,14 +2991,14 @@ impl Checker {
     }
 
     /// tsrs-only: whether the computation since `mark` may be memoized: it created no type but `result` (the last one
-    /// created), instantiated nothing, checked no expression, walked no flow graph, took no impure union reduction
-    /// (unioncache.rs), added no diagnostic (duplicates and ones dropped while serializing included), hit no resolution
-    /// cycle, reset no members, and ran outside every member resolution. Such a computation read only finished state
-    /// and caches that grow, so a repeat would return the same answer and do nothing else. A memo that stored anything
-    /// else would skip a repeat's TS2589, TS2590 or TS5115, its instantiation count, or the types it creates, in both
-    /// modes: for example an answer read from an interface whose base types are still being resolved (it looks
-    /// base-less until the cycle is reported and its members are reset). Go has none of these memos, so the rule is the
-    /// same under Go-compatible history.
+    /// created), instantiated nothing, checked no expression, walked no flow graph, read no unfinished state
+    /// (flowmemo.rs), took no impure union reduction (unioncache.rs), added no diagnostic (duplicates and ones dropped
+    /// while serializing included), hit no resolution cycle, reset no members, and ran outside every member resolution.
+    /// Such a computation read only finished state and caches that grow, so a repeat would return the same answer and
+    /// do nothing else. A memo that stored anything else would skip a repeat's TS2589, TS2590 or TS5115, its
+    /// instantiation count, or the types it creates, in both modes: for example an answer read from an interface whose
+    /// base types are still being resolved (it looks base-less until the cycle is reported and its members are reset).
+    /// Go has none of these memos, so the rule is the same under Go-compatible history.
     pub(crate) fn effect_free_since(&self, mark: EffectMark, result: Option<P<Type>>) -> bool {
         let created = mark.type_count != self.type_count
             && !(self.type_count == mark.type_count + 1
