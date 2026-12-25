@@ -188,7 +188,7 @@ impl ProgramOptions {
 #[derive(Clone)]
 pub struct ProgramConfig {
     pub(crate) config: P<ParsedCommandLine>,
-    use_source_of_project_reference: bool,
+    pub(crate) use_source_of_project_reference: bool,
     single_threaded: Tristate,
     typings_location: String,
     project_name: String,
