@@ -21,8 +21,8 @@ props), and an optional property never reduces the intersection.
 1. `intersection_property_reduces_to_never` does the part of `createUnionOrIntersectionProperty` that others can
    observe (the lookups, the types of the properties, their intersection, in the same order) and leaves out the symbol,
    its links and the cache entry. A property that is asked for later is created then, from the same symbols and types.
-2. A property that a single constituent has is not entered in the intersection's cache, and its flags are not computed
-   (they are only read for a combined property).
+2. The flags of a property that a single constituent has are not computed (they are only read for a combined property).
+   At first it was not entered in the intersection's cache either; that is undone, see "Every lookup is cached again".
 3. The names are counted by looking the longest list up in a table of the others, and not at all when fewer than two
    lists have names (16% of the intersections of mui-docs).
 4. The test for a common declaration builds a set; it is made last, and only for unions, which alone use it.
@@ -92,3 +92,28 @@ Both parts against the base, measured as above (wall, CPU and RSS are medians of
 | webpack | -0.05% | +0.08% | +1.0% / +0.6% / 0.0% | -2.8% / -2.6% / -0.1% |
 
 The `Types` and `Instantiations` counters are the same as the base's on all four projects with one checker.
+
+## Every lookup is cached again
+
+Part 1 left a property of a single constituent out of the intersection's cache, because the constituent has it anyway and
+more than half of those entries were never read on mui-docs. That made sentry, which was not measured above, 19% slower
+(83.35 -> 99.17 G instructions with one checker): every request for a name searched all the constituents again. A lookup by
+name is cached again. The listing of part 2 still caches nothing, and that is where most of the unread entries came from.
+
+Instructions with one checker, all parts against the base, with that rule and without it:
+
+| project | with | without (now) |
+| --- | ---: | ---: |
+| sentry | +18.7% | -1.45% |
+| mui-docs | -13.36% | -13.20% |
+| cal-diy | -2.43% | -2.52% |
+| mikro-orm | -1.55% | -1.83% |
+| supabase-studio | -1.07% | -1.25% |
+| xstate-main | -0.69% | -0.77% |
+| opencode-core | -0.51% | -0.75% |
+| t3code-server | -0.62% | -0.63% |
+| webpack | -0.01% | -0.10% |
+
+Default checkers (medians of 5 runs, 3 for sentry), against the base, with -> without the rule: sentry wall +10.8% -> -1.2%,
+cal-diy wall -3.4% -> -4.8%, mui-docs wall -16.0% -> -13.8% and peak RSS -12.2% -> -9.3%. The other measurements in this note
+were made with the rule.

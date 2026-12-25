@@ -274,7 +274,6 @@ impl Checker {
                         union_type,
                         p.name(),
                         false,      /*skipObjectFunctionPropertyAugment*/
-                        &mut false, /*isOwn*/
                     );
                     // May be undefined if the property is private
                     if let Some(prop) = prop {

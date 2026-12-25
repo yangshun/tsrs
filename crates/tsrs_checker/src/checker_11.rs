@@ -44,19 +44,12 @@ impl Checker {
         {
             return Some(prop);
         }
-        let mut is_own = false;
         let prop = self.create_union_or_intersection_property(
             t,
             name,
             skip_object_function_property_augment,
-            &mut is_own,
         );
         if let Some(prop) = prop {
-            if is_own && self.members_of_constituents_are_settled(t) {
-                // tsrs: a property that only one constituent has is that constituent's own, and stays the answer:
-                // looking it up there again costs less than keeping an entry for it, which most never need.
-                return Some(prop);
-            }
             // The caches are only looked up by name, so the key can be the property's own name when it is the same
             // text (it is for every property this creates).
             let key = if prop.name() == name { prop.name() } else { alloc_str(name) };
@@ -146,15 +139,12 @@ impl Checker {
     }
 
     // checker.go:21793
-    /// tsrs: `is_own` is set if the result is the property of the only constituent of an intersection that has it, and
-    /// not a new symbol (which a copy for merged instantiations is too, without a `Synthetic` flag).
     #[cfg_attr(feature = "site-counts", track_caller)]
     pub(crate) fn create_union_or_intersection_property(
         &mut self,
         containing_type: P<Type>,
         name: &str,
         skip_object_function_property_augment: bool,
-        is_own: &mut bool,
     ) -> Option<P<Symbol>> {
         let mut prop_flags = SymbolFlags::None;
         let mut single_prop: Option<P<Symbol>> = None;
@@ -310,7 +300,6 @@ impl Checker {
             return None;
         };
         if single_prop_pending {
-            *is_own = true;
             return Some(single_prop);
         }
         let SourcePropertyFlags { mut check_flags, optional_flag, synthetic_flag } = flags;
