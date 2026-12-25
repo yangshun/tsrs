@@ -2726,8 +2726,9 @@ impl Checker {
     }
 }
 
-// Mapped types { [P in keyof T]: X } where T is an object type get a lazy table that creates
-// members and index infos as they are asked for, the way resolveMappedTypeMembers would.
+// Mapped types { [P in keyof T]: X } where T is an object type or an intersection, and { [P in K]: X } where K is a
+// union of string literals (tsrs-only: `Pick`), get a lazy table that creates members and index infos as they are asked
+// for, the way resolveMappedTypeMembers would.
 pub struct LazyMappedTable {
     type_parameter: P<Type>,
     modifiers_type: P<Type>,
@@ -2737,7 +2738,16 @@ pub struct LazyMappedTable {
     index_infos: Cell<&'static [P<IndexInfo>]>,
     index_infos_ready: Cell<bool>,
     resolving: Cell<bool>,
+    /// `{ [P in K]: X }` with K a union of string literals (`Pick`): K. None for `{ [P in keyof T]: X }`.
+    keys: Option<P<Type>>,
+    /// The answer of `lazy_mapped_type_names`, once it has one.
+    names: Cell<Option<&'static [P<Symbol>]>>,
+    /// `names` are from below another mapped type, which can have changed the modifiers.
+    names_from_below: Cell<bool>,
 }
+
+/// The fewest keys that make a lazy table of a `Pick`-like type worth it.
+const MIN_LAZY_KEYS: usize = 8;
 
 /// Shared graph: forks copy the seed's tables in parallel, so the copy must not touch the borrow flag.
 impl Clone for LazyMappedTable {
@@ -2752,6 +2762,9 @@ impl Clone for LazyMappedTable {
             index_infos: Cell::new(self.index_infos.get()),
             index_infos_ready: Cell::new(self.index_infos_ready.get()),
             resolving: Cell::new(self.resolving.get()),
+            keys: self.keys,
+            names: Cell::new(self.names.get()),
+            names_from_below: Cell::new(self.names_from_below.get()),
         }
     }
 }
@@ -2782,13 +2795,25 @@ impl Checker {
             self.lazy_mapped_tables.insert(t, Rc::clone(&copy));
             return Some(copy);
         }
-        if !Self::is_mapped_type_with_keyof_constraint_declaration(t) {
-            return None;
-        }
+        let is_keyof = Self::is_mapped_type_with_keyof_constraint_declaration(t);
         self.note_layout_part_resolution(t);
         // The same steps as resolveMappedTypeMembers before it creates members.
         let type_parameter = self.get_type_parameter_from_mapped_type(t);
-        self.get_constraint_type_from_mapped_type(t);
+        let constraint_type = self.get_constraint_type_from_mapped_type(t);
+        let mut keys = None;
+        if !is_keyof {
+            let lower_bound = self.get_lower_bound_of_key_type(constraint_type);
+            if !lower_bound.flags().intersects(TypeFlags::Union)
+                || lower_bound.types().len() < MIN_LAZY_KEYS
+                || !lower_bound.types().iter().all(|k| {
+                    k.flags().intersects(TypeFlags::StringLiteral)
+                        && !k.flags().intersects(TypeFlags::EnumLiteral)
+                })
+            {
+                return None;
+            }
+            keys = Some(lower_bound);
+        }
         let mapped_type = t.as_mapped_type().target.get().unwrap_or(t);
         if self.get_name_type_from_mapped_type(mapped_type).is_some() {
             crate::sitecount::hit("mapped-table-refused", "name-type");
@@ -2798,7 +2823,9 @@ impl Checker {
             self.get_mapped_type_name_type_kind(mapped_type) != MappedTypeNameTypeKind::Remapping;
         let modifiers_type_of_mapped = self.get_modifiers_type_from_mapped_type(t);
         let modifiers_type = self.get_apparent_type(modifiers_type_of_mapped);
-        if !modifiers_type.flags().intersects(TypeFlags::Object)
+        if !(modifiers_type.flags().intersects(TypeFlags::Object)
+            || keys.is_some()
+            || modifiers_type.flags().intersects(TypeFlags::Intersection))
             || t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
         {
             #[cfg(feature = "site-counts")]
@@ -2821,6 +2848,9 @@ impl Checker {
             index_infos: Cell::new(&[]),
             index_infos_ready: Cell::new(false),
             resolving: Cell::new(false),
+            keys,
+            names: Cell::new(None),
+            names_from_below: Cell::new(false),
         });
         self.lazy_mapped_tables.insert(t, Rc::clone(&lazy));
         self.lazy_member_stats.mapped_tables_created += 1;
@@ -2863,7 +2893,33 @@ impl Checker {
         lazy: &std::rc::Rc<LazyMappedTable>,
         name: &str,
     ) -> Option<Option<P<Symbol>>> {
-        let modifiers_prop = self.get_member_of_structured_type(lazy.modifiers_type, name);
+        if let Some(keys) = lazy.keys {
+            let key = self.string_literal_types.get(name).filter(|key| keys.types().contains(key));
+            let member = key.map(|key| {
+                self.lazy_member_stats.mapped_members_created += 1;
+                self.new_mapped_type_member(
+                    t,
+                    lazy.modifiers_type,
+                    lazy.template_modifiers,
+                    lazy.should_link_prop_declarations,
+                    key,
+                    key,
+                    name,
+                    None,
+                )
+            });
+            if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
+                return Some(self.get_member(t, name));
+            }
+            lazy.members.borrow_mut().insert(name.to_string(), member);
+            self.lazy_member_stats.mapped_member_lookups += 1;
+            return Some(member);
+        }
+        let modifiers_prop = if lazy.modifiers_type.flags().intersects(TypeFlags::Object) {
+            self.get_member_of_structured_type(lazy.modifiers_type, name)
+        } else {
+            self.get_property_of_type_ex(lazy.modifiers_type, name, true, false)
+        };
         if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
             return Some(self.get_member(t, name));
         }
@@ -2904,6 +2960,9 @@ impl Checker {
         t: P<Type>,
         lazy: &std::rc::Rc<LazyMappedTable>,
     ) -> &'static [P<IndexInfo>] {
+        if lazy.keys.is_some() {
+            return &[];
+        }
         if !lazy.index_infos_ready.get() {
             if lazy.resolving.get() {
                 // Recursive requests see no index infos, as they would while resolveMappedTypeMembers runs.
@@ -2946,6 +3005,112 @@ impl Checker {
         }
         lazy.index_infos.get()
     }
+}
+
+impl Checker {
+    /// Properties with the names of the members of the unresolved mapped type `t`: those of the type it maps over, which
+    /// for a class include private ones, whose names are not members. None if `t` is resolved, has no lazy table, or has
+    /// a name that is not one of them.
+    pub(crate) fn lazy_mapped_type_names(&mut self, t: P<Type>) -> Option<&'static [P<Symbol>]> {
+        let lazy = self.get_lazy_mapped_table(t)?;
+        if let Some(names) = lazy.names.get() {
+            return Some(names);
+        }
+        let source = lazy.modifiers_type;
+        if !source.flags().intersects(TypeFlags::Object) || self.members_resolving != 0 {
+            return None;
+        }
+        let props = match self.lazy_mapped_type_names(source) {
+            Some(names) => {
+                lazy.names_from_below.set(true);
+                names
+            }
+            None => self.get_layout_properties_of_type(source),
+        };
+        let names = match lazy.keys {
+            None => Some(props),
+            Some(keys) => {
+                let keys: rustc_hash::FxHashSet<&'static str> = keys
+                    .types()
+                    .iter()
+                    .filter_map(|k| match k.as_literal_type().value.get() {
+                        Some(LiteralValue::String(name)) => Some(name),
+                        _ => None,
+                    })
+                    .collect();
+                let names: Vec<P<Symbol>> =
+                    props.iter().copied().filter(|p| keys.contains(p.name())).collect();
+                (names.len() == keys.len()).then(|| alloc_vec(names))
+            }
+        };
+        lazy.names.set(names);
+        names
+    }
+
+    /// `is_weak_type` of an unresolved mapped type, without creating its members; None if that takes them.
+    pub(crate) fn is_weak_lazy_mapped_type(&mut self, t: P<Type>) -> Option<bool> {
+        if self.members_resolving != 0 {
+            return None;
+        }
+        let lazy = self.get_lazy_mapped_table(t)?;
+        if lazy.keys.is_none() && !self.has_public_property(lazy.modifiers_type)? {
+            return Some(false);
+        }
+        if !lazy.template_modifiers.intersects(MappedTypeModifiers::IncludeOptional) {
+            if lazy.template_modifiers.intersects(MappedTypeModifiers::ExcludeOptional) {
+                return Some(false);
+            }
+            let names = self.lazy_mapped_type_names(t)?;
+            if lazy.names_from_below.get() {
+                return None;
+            }
+            let required = |&p: &P<Symbol>| {
+                !p.flags().intersects(SymbolFlags::Optional)
+                    && (lazy.keys.is_some() || is_named_by_keyof(p))
+            };
+            if names.iter().any(required) {
+                return Some(false);
+            }
+        }
+        Some(self.get_index_infos_of_type(t).is_empty())
+    }
+
+    /// Whether `keyof t` names a property of `t`, an object type or an intersection of object types; None if `t` is
+    /// another type or an intersection with a private property.
+    fn has_public_property(&mut self, t: P<Type>) -> Option<bool> {
+        if t.flags().intersects(TypeFlags::Intersection) {
+            let mut found = false;
+            for &t in t.types() {
+                found |= self.has_public_property(t)?;
+                // A name that is private in one constituent is private in the intersection.
+                if self.get_lazy_mapped_table(t).is_none()
+                    && !self.get_layout_properties_of_type(t).iter().all(|&p| is_named_by_keyof(p))
+                {
+                    return None;
+                }
+            }
+            return Some(found);
+        }
+        if !t.flags().intersects(TypeFlags::Object) {
+            return None;
+        }
+        if let Some(lazy) = self.get_lazy_mapped_table(t) {
+            return if lazy.keys.is_some() {
+                Some(true)
+            } else {
+                self.has_public_property(lazy.modifiers_type)
+            };
+        }
+        Some(self.get_layout_properties_of_type(t).iter().any(|&p| is_named_by_keyof(p)))
+    }
+}
+
+/// Whether `keyof T` has the name of `p`, a property of `T` (`get_literal_type_from_property`).
+fn is_named_by_keyof(p: P<Symbol>) -> bool {
+    get_declaration_non_public_flags_from_symbol(p) == ModifierFlags::None
+        && !(p.name().as_bytes().first() == Some(&ast::INTERNAL_SYMBOL_NAME_PREFIX_BYTE)
+            && p.value_declaration()
+                .is_some_and(ast::is_private_identifier_class_element_declaration))
 }
 
 /// Locals captured by the closures `addMemberForKeyTypeWorker` / `addMemberForKeyType` in Go's `resolveMappedTypeMembers`.

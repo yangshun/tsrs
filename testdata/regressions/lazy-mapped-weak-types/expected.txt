@@ -1,0 +1,11 @@
+intersection.ts(7,14): error TS2322: Type '"yes"' is not assignable to type '"no"'.
+intersection.ts(12,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Readonly<I & J>'.
+intersection.ts(13,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Partial<C & J>'.
+intersection.ts(14,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Partial<Pick<C & J, "y">>'.
+lost.ts(9,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Partial<E>'.
+lost.ts(15,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Readonly<F>'.
+lost.ts(16,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Partial<F>'.
+lost.ts(18,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Readonly<G>'.
+lost.ts(20,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Same<G>'.
+lost.ts(22,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Same<H>'.
+nested.ts(11,14): error TS2559: Type '{ foo: number; }' has no properties in common with type 'Readonly<Partial<T>>'.

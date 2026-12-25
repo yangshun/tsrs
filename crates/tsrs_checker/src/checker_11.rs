@@ -1158,7 +1158,16 @@ impl Checker {
         let mut total = 0;
         for (i, &t) in types.iter().enumerate() {
             if Some(i) != skipped {
-                let props = self.get_layout_properties_of_type(t);
+                // tsrs-only: the names of a mapped type's members, without creating them.
+                let names = if t.object_flags_lazy()
+                    & (ObjectFlags::Mapped | ObjectFlags::MembersResolved)
+                    == ObjectFlags::Mapped
+                {
+                    self.lazy_mapped_type_names(t)
+                } else {
+                    None
+                };
+                let props = names.unwrap_or_else(|| self.get_layout_properties_of_type(t));
                 total += props.len();
                 counts.lists.push(props);
             }

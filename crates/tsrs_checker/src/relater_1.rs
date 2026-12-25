@@ -1499,6 +1499,16 @@ impl Checker {
             if flags.intersects(ObjectFlags::IsWeakTypeComputed) {
                 return flags.intersects(ObjectFlags::IsWeakType);
             }
+            if flags.intersects(ObjectFlags::Mapped)
+                && let Some(weak) = self.is_weak_lazy_mapped_type(t)
+            {
+                t.object_flags.set(
+                    t.object_flags_lazy()
+                        | ObjectFlags::IsWeakTypeComputed
+                        | if weak { ObjectFlags::IsWeakType } else { ObjectFlags::None },
+                );
+                return weak;
+            }
             let resolved = self.resolve_structured_type_members(t);
             let result = resolved.signatures().is_empty()
                 && resolved.index_infos().is_empty()

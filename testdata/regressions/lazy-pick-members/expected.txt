@@ -1,0 +1,24 @@
+a.ts(18,14): error TS2322: Type 'string' is not assignable to type 'number'.
+a.ts(19,14): error TS2322: Type 'boolean | undefined' is not assignable to type 'boolean'.
+  Type 'undefined' is not assignable to type 'boolean'.
+a.ts(20,6): error TS2540: Cannot assign to 'd' because it is a read-only property.
+a.ts(21,14): error TS2322: Type 'number' is not assignable to type 'string'.
+a.ts(22,29): error TS2339: Property 'i' does not exist on type 'Some'.
+a.ts(23,29): error TS2322: Type '() => string' is not assignable to type 'string'.
+a.ts(24,14): error TS2741: Property '"0"' is missing in type '{ a: string; b: number; d: "d"; e: 1; f: 2; g: 3; h: 4; }' but required in type 'Some'.
+a.ts(25,83): error TS2353: Object literal may only specify known properties, and 'z' does not exist in type 'Some'.
+a.ts(30,14): error TS2322: Type '{ v: number; }' is not assignable to type 'string'.
+a.ts(31,25): error TS2339: Property 'k9' does not exist on type 'Table'.
+a.ts(35,14): error TS2559: Type '{ zzz: number; }' has no properties in common with type 'Partial<Wide>'.
+a.ts(36,14): error TS2559: Type '{ zzz: number; }' has no properties in common with type 'Partial<Wide & { more: 1; }>'.
+a.ts(37,14): error TS2559: Type '{ zzz: number; }' has no properties in common with type 'Partial<Some>'.
+a.ts(38,14): error TS2740: Type '{ zzz: number; }' is missing the following properties from type 'Pick<Wide, Keys>': a, b, d, e, and 4 more.
+a.ts(50,14): error TS2559: Type '{ zzz: number; }' has no properties in common with type 'Pick<Loose, keyof Loose>'.
+a.ts(51,14): error TS2740: Type '{ zzz: number; }' is missing the following properties from type 'Required<Loose>': a, b, c, d, and 4 more.
+a.ts(60,28): error TS2339: Property 'b' does not exist on type 'never'.
+  The intersection 'Left & Right' was reduced to 'never' because property 'kind' has conflicting types in some constituents.
+a.ts(62,14): error TS2322: Type '1' is not assignable to type '0'.
+a.ts(63,14): error TS2322: Type '"r"' is not assignable to type '0'.
+a.ts(72,14): error TS2322: Type 'string | undefined' is not assignable to type 'number'.
+  Type 'undefined' is not assignable to type 'number'.
+a.ts(73,53): error TS2322: Type 'number' is not assignable to type 'string'.
