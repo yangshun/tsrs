@@ -1143,7 +1143,13 @@ impl Checker {
             // Create anonymous type from given attributes symbol table.
             // @param symbol a symbol of JsxAttributes containing attributes corresponding to attributesTable
             // @param attributesTable a symbol table of attributes property
-            for &attribute_decl in attributes.properties() {
+            // tsrs: only a spread reads `all_attributes_table`, for the attributes before it.
+            let last_spread = attributes
+                .properties()
+                .iter()
+                .rposition(|&attribute| !ast::is_jsx_attribute(attribute))
+                .unwrap_or(0);
+            for (index, &attribute_decl) in attributes.properties().iter().enumerate() {
                 let member = attribute_decl.symbol();
                 if ast::is_jsx_attribute(attribute_decl) {
                     let member = member.unwrap();
@@ -1160,7 +1166,9 @@ impl Checker {
                     links.resolved_type.set(Some(expr_type));
                     links.set_target(Some(member));
                     attributes_table.set(attribute_symbol.name(), attribute_symbol);
-                    if let Some(all_attributes_table) = &all_attributes_table {
+                    if index < last_spread
+                        && let Some(all_attributes_table) = &all_attributes_table
+                    {
                         all_attributes_table.set(attribute_symbol.name(), attribute_symbol);
                     }
                     if attribute_decl.name().unwrap().text() == jsx_children_property_name {

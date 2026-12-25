@@ -583,6 +583,12 @@ impl Checker {
         // Local to this call (Go's GC collects it): owned here, not allocated in the arena.
         let all_properties_table: Option<SymbolTable> =
             self.strict_null_checks.then(SymbolTable::default);
+        // tsrs: only a spread reads the table, for the properties before it.
+        let last_spread = node
+            .properties()
+            .iter()
+            .rposition(|property| property.kind() == Kind::SpreadAssignment)
+            .unwrap_or(0);
         let mut spread = self.empty_object_type;
         self.push_cached_contextual_type(node);
         let contextual_type = self.get_apparent_type_of_contextual_type(node, ContextFlags::None);
@@ -702,7 +708,9 @@ impl Checker {
                 links.resolved_type.set(Some(t));
                 links.set_target(Some(member_symbol));
                 member = Some(prop);
-                if let Some(all_properties_table) = &all_properties_table {
+                if member_index < last_spread
+                    && let Some(all_properties_table) = &all_properties_table
+                {
                     all_properties_table.set(prop.name(), prop);
                 }
                 if contextual_type.is_some()
