@@ -595,7 +595,9 @@ or a changed constraint before revisiting the approach.
   - Measuring the variances of only those type parameters whose arguments differ: the marker instantiations that are then
     not created move the type ids after them, which order union constituents. Not exact in default mode. With `--fast` it
     gives other answers for generics that refer to each other, and so does sharing variances between checkers
-    (notes/perf-variance-on-demand.md).
+    (notes/perf-variance-on-demand.md). Sharing them saved up to 44% of the wall time, and a rule that is safe saves 0.1-3% of
+    the CPU (notes/perf-shared-variances.md).
+  - Keeping the types of property accesses (`a.b.c`) that are checked again: notes/perf-call-resolution.md.
   - Passing over inference targets that mention no inferred type parameter, `--fast` only (notes/perf-fast-leave-out.md).
   - Formatting the arguments of a discarded error late: 1.6% of the samples on supabase-studio, 0.5-0.7% on t3code-server,
     webpack and cal-diy, but printing a type can resolve types, so leaving it out is not safely exact.

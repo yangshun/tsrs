@@ -68,6 +68,10 @@ measurement that read an unfinished one, added a diagnostic, met a circular reso
 was half built; it then published 128 ms of about 3 s on mui-docs, 772 of 1,600 ms on cal-diy, and 287 of 760 ms on
 drizzle-orm.
 
+A second version gave each measurement its own marker types and relation caches, so that every checker gets the same
+answer. It was exact on all projects and wrong on small programs: notes/perf-shared-variances.md, which also has a trace of what
+a safe rule would save.
+
 Not tried: one checker of its own that measures for all others and checks no file. No other checker would then resolve
 a type during a measurement, and runs would agree with each other. But they would differ from tsgo wherever a type
 rests on what it saw, always and not only in some file order.

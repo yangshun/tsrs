@@ -23,8 +23,10 @@ or more string literals. Two questions no longer create the members:
 - Which names `somePropertyReducesToNever` has to compare: those of `T`, or the ones of them in `K`.
 
 Instructions with one checker in `--fast`: mui-docs -2.3% (15.7% fewer symbols, peak RSS -2.9%), mikro-orm -0.4%,
-cal-diy and supabase-studio +0.1 to +0.2%. `testdata/regressions/lazy-pick-members` and `lazy-mapped-weak-types` hold
-the corner cases, with tsgo's output in both modes.
+cal-diy and supabase-studio +0.1 to +0.2%. That was with mapped types over intersections, which print other errors in some
+circular programs and are no longer lazy (`testdata/regressions/lazy-mapped-over-intersection`); leaving them out gave back about 1.3% on mui-docs.
+`testdata/regressions/lazy-pick-members` and `lazy-mapped-weak-types` hold the corner cases, with tsgo's output in both
+modes.
 
 ## Rejected: a conditional type whose check type lacks a required property
 

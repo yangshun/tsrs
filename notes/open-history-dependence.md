@@ -426,3 +426,17 @@ union while one of its intersections is being tested (`keeps_reduced_union`); th
 
 What a property gets from such a union stays: `names: keyof Shape` read by the test is `"kind"` for good, where a later
 read would give all the names of the point.
+
+## 8. Small programs that `--fast` gets wrong (not fixed)
+
+From reviews of the December 2026 performance work. tsgo prints the same for each with 1, 2 and 4 checkers, and default
+mode prints that too. All of them are as old as the lazy members and the shared results at 53c59aa, and none of the 17 bench
+projects whose output was compared has shown one.
+
+| program | tsgo | `--fast` | why |
+| --- | --- | --- | --- |
+| `type Id<T> = { [K in keyof T]: 1 }; type A = Id<{ [K in keyof {}]: B } & { x: 1 }>; type B = Id<A>;` | TS2456 for `A` and `B` | nothing | a lazy mapped type is made without asking for its names, and nothing asks later |
+| `type Id<T> = { [K in keyof T]: T[K] }; declare const m: Id<A>; interface A { k: "z"; [m.k]: 1 }` in a `.d.ts` file, and `Id<A>["z"]` | TS2339: `Id<A>` was resolved while `A` had no computed name yet | `z` exists | the lazy table reads `A` when it is asked |
+| `type U = Partial<C & { size: (x: number) => void }> & Pick<C & { size: void }, "size">`, where the type of `C["size"]` needs `U["size"]` | TS7022, TS7024, TS2502, then TS2345 and TS2339 at the use | the first three, then TS7006 | the property is asked for inside the circle, and what it gets there stays |
+| `interface A extends Id<B> { a: 1 }` and `interface B extends Id<A> { b: 1 }`, with `Id` in another file | TS2310 twice | with several checkers also TS2313 in the file of `Id` | which file reports the circle depends on the checker that enters it |
+| an interface with a member `x: typeof x`, where the type of `x` comes from an overloaded call that compares two instantiations of the interface | one overload | the other one in about 1 of 20 runs with 2 or 4 checkers | the variances are measured while the type of `x` is being computed, or before, depending on which file asks first |
