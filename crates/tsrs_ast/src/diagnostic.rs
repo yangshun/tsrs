@@ -579,6 +579,11 @@ impl DiagnosticsCollection {
         diagnostics
     }
 
+    /// `add` for a diagnostic equal to `existing`, which this collection returned before.
+    pub fn add_again(&mut self, existing: P<Diagnostic>) {
+        self.unreported_outside_piece.remove(&existing);
+    }
+
     pub fn add(&mut self, diagnostic: P<Diagnostic>) -> P<Diagnostic> {
         let key = get_diagnostic_location_key(diagnostic);
         match self.diagnostic_index.entry(key) {

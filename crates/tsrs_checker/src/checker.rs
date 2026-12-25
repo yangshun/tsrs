@@ -1167,6 +1167,8 @@ pub struct Checker {
     /// Calls of `add_diagnostic` and `add_suggestion_diagnostic`, duplicates included (wrapping): the inference memo
     /// stores only walks that added none.
     pub(crate) diagnostic_adds: u32,
+    /// The last TS2589 that names no types, and the node it was reported at (`repeat_limit_error`).
+    pub(crate) limit_error: Option<(P<Node>, P<Diagnostic>)>,
     /// tsrs-only: nothing reads this checker's suggestion diagnostics (`Program::suggestions_unread`), so work whose
     /// only result is a suggestion is left out. That holds only for work without side effects: a step that can create a
     /// type, resolve a symbol or report an error runs as in Go.
@@ -1809,6 +1811,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
             || compiler_options.no_unused_parameters.is_true(),
         shared_track,
         diagnostic_adds: 0,
+        limit_error: None,
         suggestions_unread: program.suggestions_unread(),
         too_complex_reports: 0,
         too_complex_nodes: Vec::new(),
@@ -2405,6 +2408,7 @@ impl Checker {
             too_complex_reported: base.too_complex_reported.clone(),
             tuple_elements: base.tuple_elements.clone(),
             diagnostic_adds: base.diagnostic_adds,
+            limit_error: None,
             suggestions_unread: base.suggestions_unread,
             expression_checks: base.expression_checks,
             instantiation_stack: Vec::new(),

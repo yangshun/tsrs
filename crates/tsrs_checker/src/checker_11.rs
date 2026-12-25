@@ -1946,6 +1946,9 @@ impl Checker {
             // We have reached 100 recursive type instantiations, or 5M type instantiations caused by the same statement
             // or expression. There is a very high likelihood we're dealing with a combination of infinite generic types
             // that perpetually generate new type identities, so we stop the recursion here by yielding the error type.
+            if self.repeat_limit_error() {
+                return self.error_type;
+            }
             let circular_type_names = self.get_circular_type_names();
             match circular_type_names.len().cmp(&1) {
                 std::cmp::Ordering::Equal => {
@@ -1962,11 +1965,14 @@ impl Checker {
                     self.error(self.current_node, &diagnostics::INSTANTIATIONS_OF_THE_FOLLOWING_TYPES_APPEAR_INFINITELY_CIRCULAR_COLON_0, &[&quoted]);
                 }
                 std::cmp::Ordering::Less => {
-                    self.error(
+                    let reported = self.error(
                         self.current_node,
                         &diagnostics::TYPE_INSTANTIATION_IS_EXCESSIVELY_DEEP_AND_POSSIBLY_INFINITE,
                         &[],
                     );
+                    if self.serialization_level < MAX_SERIALIZATION_LEVEL {
+                        self.limit_error = self.current_node.map(|node| (node, reported));
+                    }
                 }
             }
             return self.error_type;
@@ -2099,6 +2105,25 @@ impl Checker {
             }
         }
         circular_type_names
+    }
+
+    /// tsrs-only: whether TS2589 is due at the node it was reported at last, with nothing else to say. The collection
+    /// keeps one of equal diagnostics, so the first is reported again instead of making another: past the limit every
+    /// instantiation of the statement ends here (`keyof` of a union of 20,449 mapped types in `MikroORM`'s tests). A type
+    /// that occurs three times on the stack would be named, which takes a stack of three.
+    fn repeat_limit_error(&mut self) -> bool {
+        let Some((node, reported)) = self.limit_error else {
+            return false;
+        };
+        if self.current_node != Some(node)
+            || self.instantiation_stack.len() >= 3
+            || self.serialization_level >= MAX_SERIALIZATION_LEVEL
+        {
+            return false;
+        }
+        self.diagnostic_adds = self.diagnostic_adds.wrapping_add(1);
+        self.diagnostics.add_again(reported);
+        true
     }
 
     // checker.go:22571
