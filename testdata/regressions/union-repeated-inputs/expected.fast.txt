@@ -1,0 +1,80 @@
+main.ts(15,14): error TS2322: Type 'Base' is not assignable to type '0'.
+main.ts(15,42): error TS2322: Type 'Base' is not assignable to type '0'.
+main.ts(15,70): error TS2322: Type 'Base' is not assignable to type '0'.
+main.ts(16,14): error TS2322: Type '(string | number)[]' is not assignable to type '0'.
+main.ts(16,35): error TS2322: Type '(string | number)[]' is not assignable to type '0'.
+main.ts(16,56): error TS2322: Type '(string | number)[]' is not assignable to type '0'.
+main.ts(17,14): error TS2322: Type 'number | "x"' is not assignable to type '0'.
+  Type 'number' is not assignable to type '0'.
+main.ts(17,35): error TS2322: Type 'number | "x"' is not assignable to type '0'.
+  Type 'number' is not assignable to type '0'.
+main.ts(17,56): error TS2322: Type '"x"' is not assignable to type '0'.
+main.ts(18,14): error TS2322: Type '{ p: number; } | { q: number; }' is not assignable to type '0'.
+  Type '{ p: number; }' is not assignable to type '0'.
+main.ts(18,47): error TS2322: Type '{ p: number; } | { q: number; }' is not assignable to type '0'.
+  Type '{ p: number; }' is not assignable to type '0'.
+main.ts(20,45): error TS2322: Type 'unknown' is not assignable to type '0'.
+main.ts(20,80): error TS2322: Type '"s"' is not assignable to type '0'.
+main.ts(21,45): error TS2322: Type 'unknown' is not assignable to type '0'.
+main.ts(21,80): error TS2322: Type '"s"' is not assignable to type '0'.
+main.ts(22,14): error TS2322: Type 'Base | Derived' is not assignable to type '0'.
+  Type 'Base' is not assignable to type '0'.
+main.ts(22,45): error TS2322: Type 'Base | Derived' is not assignable to type '0'.
+  Type 'Base' is not assignable to type '0'.
+main.ts(22,76): error TS2322: Type 'Base | Derived' is not assignable to type '0'.
+  Type 'Base' is not assignable to type '0'.
+main.ts(27,14): error TS2322: Type 'Named | Other' is not assignable to type '0'.
+  Type '"a"' is not assignable to type '0'.
+main.ts(27,26): error TS2322: Type 'Named | Other' is not assignable to type '0'.
+  Type '"a"' is not assignable to type '0'.
+main.ts(27,38): error TS2322: Type 'Both' is not assignable to type '0'.
+  Type '"a"' is not assignable to type '0'.
+main.ts(27,50): error TS2322: Type 'Named | Other' is not assignable to type '0'.
+  Type '"a"' is not assignable to type '0'.
+main.ts(27,62): error TS2322: Type '"a" | "b" | "c" | "d"' is not assignable to type '0'.
+  Type '"a"' is not assignable to type '0'.
+main.ts(29,14): error TS2322: Type 'Box<string>' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(29,26): error TS2322: Type 'Box<string>' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(29,38): error TS2322: Type '{ v: string; } | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(29,50): error TS2322: Type 'Box<number>' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(33,14): error TS2322: Type '"b" | `a${string}`' is not assignable to type '0'.
+  Type '"b"' is not assignable to type '0'.
+main.ts(33,26): error TS2322: Type '"b" | `a${string}`' is not assignable to type '0'.
+  Type '"b"' is not assignable to type '0'.
+main.ts(33,38): error TS2322: Type '"ab" | "b" | `${number}`' is not assignable to type '0'.
+  Type '"ab"' is not assignable to type '0'.
+main.ts(36,14): error TS2322: Type '(string | number | bigint | boolean | number[] | Base | { l: number; } | (() => number) | null | undefined)[]' is not assignable to type '0'.
+main.ts(37,14): error TS2322: Type '(string | number | bigint | boolean | number[] | Base | { l: number; } | (() => number) | null | undefined)[]' is not assignable to type '0'.
+main.ts(41,9): error TS2322: Type 'string | null | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(41,31): error TS2322: Type 'string | null | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(42,18): error TS2322: Type 'string | null' is not assignable to type '0'.
+  Type 'null' is not assignable to type '0'.
+main.ts(42,40): error TS2322: Type 'string | null' is not assignable to type '0'.
+  Type 'null' is not assignable to type '0'.
+main.ts(43,9): error TS2322: Type 'string | number | boolean | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(43,31): error TS2322: Type 'string | number | boolean | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(48,68): error TS2339: Property 'z' does not exist on type 'Shape'.
+main.ts(48,90): error TS2339: Property 'z' does not exist on type 'Shape'.
+main.ts(50,14): error TS2322: Type 'string | number' is not assignable to type '0'.
+  Type 'string' is not assignable to type '0'.
+main.ts(50,26): error TS2322: Type 'string | number' is not assignable to type '0'.
+  Type 'string' is not assignable to type '0'.
+main.ts(50,62): error TS2322: Type 'string | number | boolean | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(50,74): error TS2322: Type 'string | number | boolean | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(50,86): error TS2322: Type 'string | number | boolean | undefined' is not assignable to type '0'.
+  Type 'undefined' is not assignable to type '0'.
+main.ts(52,42): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(52,48): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(52,86): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(52,92): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(55,28): error TS2590: Expression produces a union type that is too complex to represent.

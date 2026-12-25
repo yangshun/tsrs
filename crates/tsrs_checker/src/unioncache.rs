@@ -1,5 +1,4 @@
-//! The union front cache (`TSRS_UNION_CACHE`, on by default, off under Go-compatible history; docs/DEBUGGING.md,
-//! notes/perf-union-inference.md).
+//! The union front cache (`TSRS_UNION_CACHE`, on in every mode; docs/DEBUGGING.md, notes/perf-union-inference.md).
 //!
 //! Most `getUnionType` calls build a union of a few types that was built before. Without the cache every such call
 //! flattens, sorts (`compareTypes` is structural), reduces literals, builds and hashes the type-list key and looks it up
@@ -13,7 +12,7 @@
 //!   origin for named unions, or anything a relation or a resolution made, keeps the call out of the cache, so the
 //!   cache never changes the number or the ids of the types created;
 //! - instantiated nothing (`instantiation_count` and `total_instantiation_count` unchanged), so the TS2589 budget sees
-//!   the same counts with or without the cache;
+//!   the same counts with or without the cache, and checked no expression, which would have reset the count;
 //! - did not take one of the two reductions whose answer reads state that can still change (a string literal that
 //!   passes the text test of a template literal: relations and inference; constrained type variables: base constraints,
 //!   which read circularity state), counted by `impure`;
@@ -27,8 +26,9 @@
 //! `any`/`unknown` absorption) and subtype reduction (whose second call is a `subtypeReductionCache` hit). Types are
 //! never freed while their checker lives, so a handle in a key is never reused for another type.
 //!
-//! `TSRS_UNION_CACHE=shadow` computes the uncached answer at every hit as well and panics if it is a different object.
-//! `TSRS_UNION_CACHE=0` turns the cache off, `=1` forces it on under Go-compatible history too.
+//! `TSRS_UNION_CACHE=shadow` computes the uncached answer at every hit as well and panics if it is a different object or
+//! if computing it created a type, instantiated, reported or reset anything.
+//! `TSRS_UNION_CACHE=0` turns the cache off.
 //! `TSRS_UNION_CACHE_STATS=1` prints the totals (lookups, hits, stores, why misses were not stored, calls that bypass
 //! the cache) on stderr at exit; `TSRS_UNION_CACHE_BITS=<n>` sets the table size (default 10; larger tables cost RSS,
 //! notes/perf-union-inference.md).
@@ -56,26 +56,20 @@ fn env_mode() -> Option<UnionCacheMode> {
 }
 
 /// The mode of the indexed-access memo (`TSRS_IA_MEMO`, `checker_13.rs`
-/// `get_indexed_access_type_by_union_memoized`): on unless turned off or under Go-compatible history, like
-/// the union front cache.
+/// `get_indexed_access_type_by_union_memoized`): on unless turned off, like the union front cache.
 pub fn indexed_access_memo_mode() -> UnionCacheMode {
     static MODE: OnceLock<UnionCacheMode> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("TSRS_IA_MEMO").as_deref() {
         Ok("0" | "off") => UnionCacheMode::Off,
-        Ok("1" | "on") => UnionCacheMode::On,
         Ok("shadow") => UnionCacheMode::Shadow,
-        _ if tsrs_core::compat::go_compatible_history() => UnionCacheMode::Off,
         _ => UnionCacheMode::On,
     })
 }
 
-/// The mode for a checker created now: the environment's; by default on, except under Go-compatible history.
+/// The environment's mode, by default on. Go-compatible history has it too: the store rule keeps every type, id and
+/// count (see the module comment).
 pub fn union_cache_mode() -> UnionCacheMode {
-    match env_mode() {
-        Some(mode) => mode,
-        None if tsrs_core::compat::go_compatible_history() => UnionCacheMode::Off,
-        None => UnionCacheMode::On,
-    }
+    env_mode().unwrap_or(UnionCacheMode::On)
 }
 
 fn stats_on() -> bool {
@@ -306,7 +300,9 @@ impl Checker {
             cache.long.probe = probe;
             if cache.mode == UnionCacheMode::Shadow {
                 count(cache.stats, &SHADOW_CHECKS);
+                let mark = self.effect_mark();
                 let fresh = self.get_union_type_ex_uncached(types, union_reduction, alias, None);
+                self.assert_no_effect_since(mark, "TSRS_UNION_CACHE=shadow");
                 assert!(
                     fresh == cached,
                     "TSRS_UNION_CACHE=shadow: union of {} types ({union_reduction:?}, alias {}): cached type {}, fresh type {}",
@@ -321,12 +317,14 @@ impl Checker {
         let type_count = self.type_count;
         let instantiation_count = self.instantiation_count;
         let total_instantiation_count = self.total_instantiation_count;
+        let expression_checks = self.expression_checks;
         let impure = self.union_front_cache.impure;
         let result = self.get_union_type_ex_uncached(types, union_reduction, alias, None);
         let created = type_count != self.type_count
             && !(self.type_count == type_count + 1 && result.id.0 == self.type_count);
         let instantiated = instantiation_count != self.instantiation_count
-            || total_instantiation_count != self.total_instantiation_count;
+            || total_instantiation_count != self.total_instantiation_count
+            || expression_checks != self.expression_checks;
         let impure = impure != self.union_front_cache.impure;
         let error = result == self.error_type;
         let cache = &mut self.union_front_cache;
@@ -377,7 +375,9 @@ impl Checker {
             let cached = slot.result.unwrap();
             if cache.mode == UnionCacheMode::Shadow {
                 count(cache.stats, &SHADOW_CHECKS);
+                let mark = self.effect_mark();
                 let fresh = self.get_union_type_ex_uncached(types, union_reduction, alias, None);
+                self.assert_no_effect_since(mark, "TSRS_UNION_CACHE=shadow");
                 assert!(
                     fresh == cached,
                     "TSRS_UNION_CACHE=shadow: union of [{}] ({union_reduction:?}, alias {}): cached type {} (flags {:?}), fresh type {} (flags {:?})",
@@ -394,13 +394,15 @@ impl Checker {
         let type_count = self.type_count;
         let instantiation_count = self.instantiation_count;
         let total_instantiation_count = self.total_instantiation_count;
+        let expression_checks = self.expression_checks;
         let impure = self.union_front_cache.impure;
         let result = self.get_union_type_ex_uncached(types, union_reduction, alias, None);
         // Nothing created, or only the result (the union this call interned, which the next call finds).
         let created = type_count != self.type_count
             && !(self.type_count == type_count + 1 && result.id.0 == self.type_count);
         let instantiated = instantiation_count != self.instantiation_count
-            || total_instantiation_count != self.total_instantiation_count;
+            || total_instantiation_count != self.total_instantiation_count
+            || expression_checks != self.expression_checks;
         let impure = impure != self.union_front_cache.impure;
         let error = result == self.error_type;
         let cache = &mut self.union_front_cache;

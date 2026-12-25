@@ -112,7 +112,6 @@ impl Checker {
         let mark = self.effect_mark();
         let deferred = self.deferred_diagnostic_callbacks.len();
         let context_reads = self.expression_memo.context_reads.get();
-        let walks = self.flow_invocation_count;
         let frame = self.flow_frame_begin();
         let t = check(self);
         let (taint, height, flags) = self.flow_memo.end_transparent(frame);
@@ -121,11 +120,14 @@ impl Checker {
             && context_reads == self.expression_memo.context_reads.get()
             && deferred == self.deferred_diagnostic_callbacks.len()
             && t != self.error_type
-            && self.effect_free_since(mark, None)
+            && self.effect_free_since(
+                EffectMark { flow_walks: self.flow_invocation_count, ..mark },
+                None,
+            )
         {
             // `forget_answers` may have emptied the slots.
             if let Some(slot) = self.expression_memo.slots.get_mut(index) {
-                let walked = self.flow_invocation_count != walks;
+                let walked = self.flow_invocation_count != mark.flow_walks;
                 *slot = Some(Slot { node, t, epoch: mark.members_reset_epoch, height, walked });
             }
         }

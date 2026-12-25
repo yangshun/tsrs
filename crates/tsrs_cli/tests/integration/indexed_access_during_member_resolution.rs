@@ -1,7 +1,7 @@
 // testdata/regressions/indexed-access-during-member-resolution: resolving the members of the type literal `B` installs
 // an empty member table, resolves the index signature's type, whose `Force<B, "a" | "b">` reads `B["a" | "b"]` from
 // that empty table, and then installs the real members. TypeScript resolves `B["a" | "b"]` again for
-// `Read<B, "a" | "b">`, so the program checks. The indexed-access memo (`TSRS_IA_MEMO`, on under --fast) used to keep
+// `Read<B, "a" | "b">`, so the program checks. The indexed-access memo (`TSRS_IA_MEMO`, then on under --fast only) used to keep
 // the answer read from the empty table: --fast reported TS2322 and `TSRS_IA_MEMO=shadow` panicked.
 
 use std::path::Path;
@@ -42,8 +42,14 @@ fn indexed_access_read_during_member_resolution_is_resolved_again() {
             );
         }
     }
-    // Go's history, as tsgo-ref.
-    for checkers in ["1", "4"] {
-        assert_eq!(run(None, &["--checkers", checkers]), checks, "default --checkers {checkers}");
+    // Go's history, as tsgo-ref: the memo is on there too.
+    for memo in [None, Some("shadow")] {
+        for checkers in ["1", "4"] {
+            assert_eq!(
+                run(memo, &["--checkers", checkers]),
+                checks,
+                "{memo:?} default --checkers {checkers}"
+            );
+        }
     }
 }

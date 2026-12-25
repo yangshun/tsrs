@@ -8,7 +8,7 @@
 //   `a` (tsgo-ref at 4 and 8 checkers).
 // With --fast tsrs enters every cycle at the member declared first in program order, `A`
 // (notes/fix-history-dependent-diagnostics.md), so expected.fast.txt at every checker count. The indexed-access memo
-// (`TSRS_IA_MEMO`, on under --fast) used to keep the `B["a" | "b"]` that `C`'s base clause read before the cycle was
+// (`TSRS_IA_MEMO`, then on under --fast only) used to keep the `B["a" | "b"]` that `C`'s base clause read before the cycle was
 // resolved again from `A`: one checker printed both errors, which no order of resolution gives, and
 // `TSRS_IA_MEMO=shadow` panicked.
 
@@ -72,6 +72,8 @@ fn fast_mode_resolves_indexed_accesses_again_after_a_base_type_cycle_reset() {
     }
     // Go's history, as tsgo-ref: one checker enters at `B`, four enter at `A` on use.ts's checker.
     let go_entered_at_b = std::fs::read_to_string(case().join("expected.txt")).unwrap();
-    assert_eq!(run(None, &["--checkers", "1"]), go_entered_at_b);
-    assert_eq!(run(None, &["--checkers", "4"]), expected);
+    for memo in [None, Some("shadow")] {
+        assert_eq!(run(memo, &["--checkers", "1"]), go_entered_at_b, "{memo:?} default");
+        assert_eq!(run(memo, &["--checkers", "4"]), expected, "{memo:?} default");
+    }
 }

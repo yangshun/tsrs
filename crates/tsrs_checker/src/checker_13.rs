@@ -31,11 +31,15 @@ fn literal_value_to_string(value: Option<LiteralValue>) -> String {
 }
 
 /// tsrs-only: `Checker::effect_mark`.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct EffectMark {
     pub(crate) type_count: u32,
     pub(crate) instantiation_count: u32,
     pub(crate) total_instantiation_count: u32,
+    /// Checking an expression resets `instantiation_count`, which the counts don't show if it was 0 already.
+    pub(crate) expression_checks: u32,
+    /// `get_type_of_expression` caches a type whose evaluation walked the flow graph.
+    pub(crate) flow_walks: u32,
     pub(crate) impure: u32,
     pub(crate) diagnostic_adds: u32,
     pub(crate) too_complex_reports: u32,
@@ -2899,6 +2903,7 @@ impl Checker {
         let key = (object_type, index_type, access_flags.bits());
         if let Some(&cached) = self.indexed_access_union_memo.get(&key) {
             if mode == crate::unioncache::UnionCacheMode::Shadow {
+                let mark = self.effect_mark();
                 let fresh = self.get_indexed_access_type_or_undefined_inner(
                     object_type,
                     index_type,
@@ -2906,6 +2911,7 @@ impl Checker {
                     None,
                     AliasArg::None,
                 );
+                self.assert_no_effect_since(mark, "TSRS_IA_MEMO=shadow");
                 assert!(
                     fresh == cached,
                     "TSRS_IA_MEMO=shadow: indexed access {} [{}]: cached {:?}, fresh {:?}",
@@ -2958,6 +2964,8 @@ impl Checker {
             type_count: self.type_count,
             instantiation_count: self.instantiation_count,
             total_instantiation_count: self.total_instantiation_count,
+            expression_checks: self.expression_checks,
+            flow_walks: self.flow_invocation_count,
             impure: self.union_front_cache.impure,
             diagnostic_adds: self.diagnostic_adds,
             too_complex_reports: self.too_complex_reports,
@@ -2966,14 +2974,22 @@ impl Checker {
         }
     }
 
+    /// tsrs-only, for the shadow modes: panics if the repeat of a memoized computation since `mark` did anything that a
+    /// hit leaves out.
+    pub(crate) fn assert_no_effect_since(&self, mark: EffectMark, memo: &str) {
+        let now = self.effect_mark();
+        assert!(now == mark, "{memo}: a repeat has an effect: {mark:?} -> {now:?}");
+    }
+
     /// tsrs-only: whether the computation since `mark` may be memoized: it created no type but `result` (the last one
-    /// created), instantiated nothing, took no impure union reduction (unioncache.rs), added no diagnostic (duplicates
-    /// and ones dropped while serializing included), hit no resolution cycle, reset no members, and ran outside every
-    /// member resolution. Such a computation read only finished state and caches that grow, so a repeat would return
-    /// the same answer and do nothing else. A memo that stored anything else would skip a repeat's TS2589, TS2590 or
-    /// TS5115, its instantiation count, or the types it creates, in both modes: for example an answer read from an
-    /// interface whose base types are still being resolved (it looks base-less until the cycle is reported and its
-    /// members are reset). Go has none of these memos, so the rule is the same under Go-compatible history.
+    /// created), instantiated nothing, checked no expression, walked no flow graph, took no impure union reduction
+    /// (unioncache.rs), added no diagnostic (duplicates and ones dropped while serializing included), hit no resolution
+    /// cycle, reset no members, and ran outside every member resolution. Such a computation read only finished state
+    /// and caches that grow, so a repeat would return the same answer and do nothing else. A memo that stored anything
+    /// else would skip a repeat's TS2589, TS2590 or TS5115, its instantiation count, or the types it creates, in both
+    /// modes: for example an answer read from an interface whose base types are still being resolved (it looks
+    /// base-less until the cycle is reported and its members are reset). Go has none of these memos, so the rule is the
+    /// same under Go-compatible history.
     pub(crate) fn effect_free_since(&self, mark: EffectMark, result: Option<P<Type>>) -> bool {
         let created = mark.type_count != self.type_count
             && !(self.type_count == mark.type_count + 1
