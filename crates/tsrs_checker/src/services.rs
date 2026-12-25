@@ -272,8 +272,9 @@ impl Checker {
                 if !props.has(p.name()) {
                     let prop = self.create_union_or_intersection_property(
                         union_type,
-                        p.name(),
+                        HashedName::new(p.name()),
                         false, /*skipObjectFunctionPropertyAugment*/
+                        &[],
                     );
                     // May be undefined if the property is private
                     if let Some(prop) = prop {

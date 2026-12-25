@@ -37,6 +37,11 @@ inner one), and intersections that are not found by their key (a type variable, 
 deferred, merged, private, accessor and `Object.defineProperty` properties, type variables, primitives and members
 still being resolved. The guards for symbols in progress and for large unions have no case of their own.
 
+One more was found later. Computing the type of a property can come back to the intersection, whose inner request caches
+a property made from `any`. Go's outer request replaces it; the test, which stores nothing, left it there. The property
+is now created when that has happened, and from the types that the test has read: a type that is returned while it is
+computed is not always the one that is stored (`testdata/regressions/combined-property-made-twice`).
+
 ## Measurements
 
 Linux x86-64, 4 vCPUs, release code without LTO and PGO, base against new, interleaved. Instructions are exact counts

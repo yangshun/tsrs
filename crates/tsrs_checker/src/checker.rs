@@ -1268,6 +1268,9 @@ pub struct Checker {
     pub(crate) undefined_properties: FxHashMap<P<Symbol>, P<Symbol>>,
     pub(crate) narrowed_types: FxHashMap<NarrowedTypeKey, P<Type>>,
     pub(crate) assignment_reduced_types: FxHashMap<AssignmentReducedKey, P<Type>>,
+    /// tsrs-only: the unions and intersections that list another symbol for a property than a lookup finds
+    /// (`make_union_or_intersection_property`).
+    pub(crate) types_with_replaced_properties: FxHashSet<P<Type>>,
     /// tsrs-only: `members_that_can_discriminate` (`relater_1.rs`) per contextual union.
     pub(crate) discriminating_members: FxHashMap<P<Type>, crate::relater_1::DiscriminatingMembers>,
     pub(crate) discriminated_contextual_types: FxHashMap<DiscriminatedContextualTypeKey, P<Type>>,
@@ -1972,6 +1975,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         last_large_union: None,
         contextual_relevant: FxHashMap::default(),
         discriminant_property_types: FxHashMap::default(),
+        types_with_replaced_properties: FxHashSet::default(),
         discriminating_members: FxHashMap::default(),
         constituent_flags: FxHashMap::default(),
         intersection_recursion_ids: FxHashMap::default(),
@@ -2563,6 +2567,7 @@ impl Checker {
             last_large_union: None,
             contextual_relevant: FxHashMap::default(),
             discriminant_property_types: FxHashMap::default(),
+            types_with_replaced_properties: FxHashSet::default(),
             discriminating_members: FxHashMap::default(),
             constituent_flags: FxHashMap::default(),
             intersection_recursion_ids: FxHashMap::default(),

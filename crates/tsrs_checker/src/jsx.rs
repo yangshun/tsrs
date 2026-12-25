@@ -394,7 +394,8 @@ impl Checker {
         let properties = self.get_properties_of_type(contextual_type);
         // The union's own properties are what looking their names up in it returns.
         let own_properties = contextual_type.flags().intersects(TypeFlags::Union)
-            && self.get_reduced_apparent_type(contextual_type) == contextual_type;
+            && self.get_reduced_apparent_type(contextual_type) == contextual_type
+            && self.lists_current_properties(contextual_type);
         let properties = if own_properties {
             self.members_that_can_discriminate(contextual_type, properties)
         } else {

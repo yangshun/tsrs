@@ -1,0 +1,30 @@
+contextual-union.ts(9,30): error TS1360: Type 'number' does not satisfy the expected type 'string'.
+contextual-union.ts(10,30): error TS1360: Type 'number' does not satisfy the expected type 'string'.
+contextual-union.ts(12,18): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+contextual-union.ts(12,32): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+instance.ts(4,7): error TS2322: Type '{ fast: 1; slow: 2; } & 1' is not assignable to type '5'.
+instance.ts(5,7): error TS2322: Type '{ fast: 1; slow: 2; } & 1' is not assignable to type '6'.
+instance.ts(7,5): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+instance.ts(7,19): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+jsx.tsx(8,30): error TS1360: Type 'number' does not satisfy the expected type 'string'.
+jsx.tsx(9,30): error TS1360: Type 'number' does not satisfy the expected type 'string'.
+jsx.tsx(10,32): error TS1360: Type 'number' does not satisfy the expected type 'string'.
+jsx.tsx(12,18): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+jsx.tsx(12,32): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+never.ts(6,12): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+never.ts(6,26): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+never.ts(6,35): error TS2322: Type '2' is not assignable to type 'never'.
+never.ts(6,45): error TS1360: Type '{ mode: 2; }' does not satisfy the expected type 'Both'.
+  Property 'prototype' is missing in type '{ mode: 2; }' but required in type 'typeof Store'.
+static.ts(4,7): error TS2322: Type '{ fast: 1; slow: 2; } & 1' is not assignable to type '5'.
+static.ts(5,7): error TS2322: Type '{ fast: 1; slow: 2; } & 1' is not assignable to type '6'.
+static.ts(7,12): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+static.ts(7,26): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+union-property-access.ts(9,7): error TS2322: Type 'At3<AB, "mode" | "x">' is not assignable to type '5'.
+  Type '"three"' is not assignable to type '5'.
+union-property-access.ts(12,18): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+union-property-access.ts(12,32): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+union-property.ts(5,18): error TS7022: 'p' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+union-property.ts(5,29): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+union-property.ts(5,71): error TS2365: Operator '<' cannot be applied to types 'typeof A' and 'number'.
+union-property.ts(5,71): error TS2365: Operator '<' cannot be applied to types 'typeof A | typeof B' and 'number'.

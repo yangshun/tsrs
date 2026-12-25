@@ -31,31 +31,72 @@ impl Checker {
         skip_object_function_property_augment: bool,
     ) -> Option<P<Symbol>> {
         let d = t.as_union_or_intersection_type();
-        if let Some(prop) =
-            d.property_cache(skip_object_function_property_augment).and_then(|c| c.lookup(name))
-        {
+        let name = HashedName::new(name);
+        let cache = d.property_cache(skip_object_function_property_augment);
+        if let Some(prop) = cache.and_then(|c| c.lookup_hashed(name)) {
             return Some(prop);
         }
         // Complete non-augmented properties are also valid for augmented lookup. Share the entry instead of
         // retaining it in both tables.
         if !skip_object_function_property_augment
-            && let Some(prop) = d.property_cache(true).and_then(|c| c.lookup(name))
+            && let Some(prop) = d.property_cache(true).and_then(|c| c.lookup_hashed(name))
             && !prop.check_flags().intersects(CheckFlags::Partial)
         {
             return Some(prop);
         }
+        self.make_union_or_intersection_property(
+            t,
+            name,
+            skip_object_function_property_augment,
+            cache.map_or(0, |c| c.len()),
+            &[],
+        )
+    }
+
+    /// The part of `getUnionOrIntersectionProperty` after the lookup, which has not found `name` among the `cached`
+    /// properties of `t`: creates the property (from the types `read`, see `create_union_or_intersection_property`) and
+    /// caches it, in place of one that a request made since then has cached.
+    #[inline]
+    fn make_union_or_intersection_property(
+        &mut self,
+        t: P<Type>,
+        name: HashedName<'_>,
+        skip_object_function_property_augment: bool,
+        cached: usize,
+        read: &[ReadPropertyTypes],
+    ) -> Option<P<Symbol>> {
         let prop = self.create_union_or_intersection_property(
             t,
             name,
             skip_object_function_property_augment,
-        );
-        if let Some(prop) = prop {
-            // The caches are only looked up by name, so the key can be the property's own name when it is the same
-            // text (it is for every property this creates).
-            let key = if prop.name() == name { prop.name() } else { alloc_str(name) };
-            d.property_cache_for_write(skip_object_function_property_augment).set(key, prop);
+            read,
+        )?;
+        let cache = t
+            .as_union_or_intersection_type()
+            .property_cache_for_write(skip_object_function_property_augment);
+        // The caches are only looked up by name, so the key can be the property's own name when it is the same
+        // text (it is for every property this creates).
+        let has_own_name = prop.name() == name.name();
+        if has_own_name && cache.len() == cached {
+            cache.set_new(name, prop);
+            return Some(prop);
         }
-        prop
+        let key = if has_own_name { prop.name() } else { alloc_str(name.name()) };
+        if let Err((_, previous)) = cache.insert_if_absent(key, prop)
+            && previous != prop
+        {
+            cache.set(key, prop);
+            self.types_with_replaced_properties.insert(t);
+            self.forget_answers();
+        }
+        Some(prop)
+    }
+
+    /// Whether looking up the name of each property that union or intersection `t` lists finds that property. When one was
+    /// made twice, the list can have the first.
+    pub(crate) fn lists_current_properties(&self, t: P<Type>) -> bool {
+        self.types_with_replaced_properties.is_empty()
+            || !self.types_with_replaced_properties.contains(&t)
     }
 
     /// Whether looking a name up in the constituents of intersection `t` finds the same symbol whenever it is done: the
@@ -73,7 +114,7 @@ impl Checker {
     /// read the same table (a module's also has members that are not listed under their name).
     pub(crate) fn lookup_finds_listed_properties(&mut self, t: P<Type>) -> bool {
         let t = self.get_reduced_apparent_type(t);
-        t.flags().intersects(TypeFlags::UnionOrIntersection)
+        t.flags().intersects(TypeFlags::UnionOrIntersection) && self.lists_current_properties(t)
             || t.flags().intersects(TypeFlags::Object)
                 && t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
                 && !self.members_in_progress.contains(&t)
@@ -140,12 +181,15 @@ impl Checker {
 
     // checker.go:21793
     #[cfg_attr(feature = "site-counts", track_caller)]
+    /// `read` (tsrs-only) has the types of the first of the properties that are combined, when the caller has read them.
     pub(crate) fn create_union_or_intersection_property(
         &mut self,
         containing_type: P<Type>,
-        name: &str,
+        key: HashedName<'_>,
         skip_object_function_property_augment: bool,
+        read: &[ReadPropertyTypes],
     ) -> Option<P<Symbol>> {
+        let name = key.name();
         let mut prop_flags = SymbolFlags::None;
         let mut single_prop: Option<P<Symbol>> = None;
         let mut prop_set: CheckerOrderedSet<P<Symbol>> = CheckerOrderedSet::default();
@@ -155,7 +199,6 @@ impl Checker {
         let mut flags = SourcePropertyFlags::new(is_union);
         let mut single_prop_pending = false;
         let mut merged_instantiations = false;
-        let key = HashedName::new(name);
         let leaves = if is_union && containing_type.types().len() >= UnionLeaves::MIN_CONSTITUENTS {
             self.union_leaves_that_have(containing_type, key, skip_object_function_property_augment)
         } else {
@@ -369,7 +412,7 @@ impl Checker {
         let mut write_types: Option<Vec<P<Type>>> = None;
         let mut first_value_declaration: Option<P<Node>> = None;
         let mut has_non_uniform_value_declaration = false;
-        for prop in props {
+        for (i, prop) in props.into_iter().enumerate() {
             if first_value_declaration.is_none() {
                 first_value_declaration = prop.value_declaration();
             } else if prop.value_declaration().is_some()
@@ -380,12 +423,16 @@ impl Checker {
             for &declaration in prop.declarations() {
                 tsrs_core::append_if_unique(&mut declarations, declaration);
             }
-            let t = self.get_type_of_symbol(prop);
+            let read = read.get(i);
+            let t = read.map_or_else(|| self.get_type_of_symbol(prop), |read| read.t);
             if first_type.is_none() {
                 first_type = Some(t);
                 name_type = self.value_symbol_links.get(prop).name_type();
             }
-            let write_type = self.get_write_type_of_symbol(prop);
+            let write_type = match read {
+                Some(read) => read.write_type,
+                None => self.get_write_type_of_symbol(prop),
+            };
             if write_types.is_some() || write_type != Some(t) {
                 let wt = write_types.get_or_insert_with(|| prop_types.clone());
                 wt.push(write_type.unwrap());
@@ -560,6 +607,12 @@ impl Checker {
         let constituents = constituents.collect();
         UnionLeaves { leaves, constituents }
     }
+}
+
+/// The types of one of the properties that `create_union_or_intersection_property` combines, as its caller has read them.
+pub(crate) struct ReadPropertyTypes {
+    t: P<Type>,
+    write_type: Option<P<Type>>,
 }
 
 /// The flags of the properties that `create_union_or_intersection_property` combines.
@@ -1282,32 +1335,42 @@ impl Checker {
     /// resolves the types of the properties found and intersects them, in the same order, and leaves out the symbol,
     /// its links and the cache entry. It creates the property as before where a later creation could differ: while
     /// members are being resolved, for a constituent that is neither an object nor a primitive type, for a property
-    /// whose type is not settled, and for an intersection of types that is not kept (or reports an error).
+    /// whose type is not settled, and for an intersection of types that is not kept (or reports an error). It also does
+    /// when resolving the types has come back to the intersection and cached the property: Go's replaces that one, which
+    /// can have been made from a type that was `any` for the moment.
     fn intersection_property_reduces_to_never(&mut self, t: P<Type>, name: &'static str) -> bool {
         let d = t.as_intersection_type();
-        let cached = d.property_cache(true).and_then(|c| c.lookup(name));
-        if cached.is_none()
-            && self.members_of_constituents_are_settled(t)
-            && let Some(result) = self.uncreated_intersection_property_reduces_to_never(t, name)
-        {
-            return result;
-        }
-        let prop = cached.or_else(|| {
-            self.get_property_of_union_or_intersection_type(
+        let name = HashedName::new(name);
+        let cache = d.property_cache(true);
+        let mut prop = cache.and_then(|cache| cache.lookup_hashed(name));
+        if prop.is_none() {
+            let cached = cache.map_or(0, |cache| cache.len());
+            let mut read = SmallVec::new();
+            if self.members_of_constituents_are_settled(t)
+                && let Some(result) =
+                    self.uncreated_intersection_property_reduces_to_never(t, name, &mut read)
+                && d.property_cache(true)
+                    .is_none_or(|c| c.len() == cached || c.lookup_hashed(name).is_none())
+            {
+                return result;
+            }
+            prop = self.make_union_or_intersection_property(
                 t, name, true, /*skipObjectFunctionPropertyAugment*/
-            )
-        });
+                cached, &read,
+            );
+        }
         prop.is_some_and(|prop| self.is_never_reduced_property(prop))
     }
 
     /// `intersection_property_reduces_to_never` without creating the property, or `None` if it must be created. What was
-    /// computed up to that point is what creating the property computes first, and is kept.
+    /// computed up to that point is what creating the property computes first; `read` gets the types that were read.
     fn uncreated_intersection_property_reduces_to_never(
         &mut self,
         t: P<Type>,
-        name: &'static str,
+        key: HashedName<'_>,
+        read: &mut SmallVec<[ReadPropertyTypes; 4]>,
     ) -> Option<bool> {
-        let key = HashedName::new(name);
+        let name = key.name();
         let mut props: SmallVec<[P<Symbol>; 4]> = SmallVec::new();
         let mut optional = true;
         let mut merged = false;
@@ -1375,9 +1438,11 @@ impl Checker {
         for &prop in &props {
             let unsettled = self.instantiated_symbols_resolving.contains(&prop);
             let t = self.get_type_of_symbol(prop);
+            let write_type = self.get_write_type_of_symbol(prop);
+            read.push(ReadPropertyTypes { t, write_type });
             if unsettled
                 || self.resolved_type_of_value_symbol(prop) != Some(t)
-                || self.get_write_type_of_symbol(prop) != Some(t)
+                || write_type != Some(t)
             {
                 return None;
             }

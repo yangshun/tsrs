@@ -2827,7 +2827,8 @@ impl Checker {
     }
 
     /// tsrs-only: the members of `properties`, the contextual union `target`'s own properties, that can matter as a
-    /// discriminant when an object literal or a JSX element does not specify them.
+    /// discriminant when an object literal or a JSX element does not specify them. Looking their names up must find the
+    /// same properties (`lists_current_properties`).
     ///
     /// Discriminating a contextual union asks for every optional discriminant the literal lacks whether `undefined` is
     /// assignable to its type in each constituent. That does not depend on the literal, and when all constituents

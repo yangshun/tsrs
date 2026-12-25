@@ -1298,7 +1298,8 @@ impl Checker {
             let mut discriminant_members = Vec::new();
             let properties = self.get_layout_properties_of_type(contextual_type);
             let own_properties = contextual_type.flags().intersects(TypeFlags::Union)
-                && self.get_reduced_apparent_type(contextual_type) == contextual_type;
+                && self.get_reduced_apparent_type(contextual_type) == contextual_type
+                && self.lists_current_properties(contextual_type);
             let properties = if own_properties {
                 self.members_that_can_discriminate(contextual_type, properties)
             } else {
