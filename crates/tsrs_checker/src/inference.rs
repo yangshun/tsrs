@@ -71,7 +71,8 @@ impl Checker {
     }
 
     /// Covariant `infer_types` that stops after `budget` `inferFromTypes` steps, or never when `budget` is 0
-    /// (deadreturn.rs); true if it ran out.
+    /// (deadreturn.rs); true if it ran out. `walk` tells which of the two walks from a contextual type it is
+    /// (inferrepeat.rs).
     pub(crate) fn infer_types_with_budget(
         &mut self,
         inferences: &[P<InferenceInfo>],
@@ -79,6 +80,7 @@ impl Checker {
         target: P<Type>,
         priority: InferencePriority,
         budget: u32,
+        walk: ReturnTypeWalk<'_>,
     ) -> bool {
         let n = self.get_inference_state();
         n.inferences.borrow_mut().extend_from_slice(inferences);
@@ -90,7 +92,10 @@ impl Checker {
         n.step_budget.set(budget);
         n.steps.set(0);
         if budget == 0 {
-            self.infer_from_types_memo(n, source, target);
+            match walk {
+                ReturnTypeWalk::First(first) => *first = self.infer_first_walk(n, source, target),
+                ReturnTypeWalk::Second(first) => self.infer_second_walk(n, source, target, first),
+            }
         } else {
             // The memo could answer a walk that would run out with a finished walk's outcome, skipping its steps, so
             // whether the budget runs out would depend on what the memo holds, which varies with check order.
@@ -268,6 +273,7 @@ impl Checker {
                         return;
                     }
                     if n.priority.get() < inference.priority.get() {
+                        self.inference_changes = self.inference_changes.wrapping_add(1);
                         inference.candidates.clear();
                         inference.contra_candidates.clear();
                         inference.top_level.set(true);
@@ -278,11 +284,13 @@ impl Checker {
                         // i.e. only if we have not descended into a bivariant position.
                         if n.contravariant.get() && !n.bivariant.get() {
                             if !inference.contra_candidates.contains(&candidate) {
+                                self.inference_changes = self.inference_changes.wrapping_add(1);
                                 inference.contra_candidates.push(candidate);
                                 clear_cached_inferences(&n.inferences.borrow());
                                 n.cleared_inferences.set(true);
                             }
                         } else if !inference.candidates.contains(&candidate) {
+                            self.inference_changes = self.inference_changes.wrapping_add(1);
                             inference.candidates.push(candidate);
                             clear_cached_inferences(&n.inferences.borrow());
                             n.cleared_inferences.set(true);
@@ -297,6 +305,7 @@ impl Checker {
                             0,
                         )
                     {
+                        self.inference_changes = self.inference_changes.wrapping_add(1);
                         inference.top_level.set(false);
                         clear_cached_inferences(&n.inferences.borrow());
                         n.cleared_inferences.set(true);
@@ -612,6 +621,7 @@ impl Checker {
             n.inference_priority.set(min_priority(n.inference_priority.get(), status));
             return;
         }
+        let effects_before = self.infer_visit_effects();
         let save_inference_priority = n.inference_priority.get();
         n.inference_priority.set(InferencePriority::MAX_VALUE);
         // We stop inferring and report a circularity if we encounter duplicate recursion identities on both
@@ -646,6 +656,13 @@ impl Checker {
             .get_mut(&key)
             .expect("inference visit remains present during its action") =
             n.inference_priority.get();
+        if n.keeps_effects.get() {
+            if self.infer_visit_effects() != effects_before {
+                n.visits_with_effects.borrow_mut().push(key);
+            }
+        } else if !n.shadow_visited.borrow().is_empty() {
+            self.check_repeated_visit(n, key, effects_before, n.inference_priority.get());
+        }
         n.inference_priority.set(min_priority(n.inference_priority.get(), save_inference_priority));
     }
 

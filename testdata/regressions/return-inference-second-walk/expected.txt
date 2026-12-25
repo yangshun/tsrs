@@ -1,0 +1,20 @@
+a.ts(49,14): error TS2322: Type 'Api<Endpoint<"items", { page: { size: number; }; }, { items: { kind: "c"; mode: 1; }[]; }> | Fixed>' is not assignable to type 'Items<Item>'.
+  Type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "c"; mode: 1; }[]; }> | Fixed' is not assignable to type 'Endpoint<"items", { page: { size: number; }; }, { items: Item[]; }> | Fixed'.
+    Type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "c"; mode: 1; }[]; }>' is not assignable to type 'Endpoint<"items", { page: { size: number; }; }, { items: Item[]; }> | Fixed'.
+      Type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "c"; mode: 1; }[]; }>' is not assignable to type 'Endpoint<"items", { page: { size: number; }; }, { items: Item[]; }>'.
+        Type '{ items: { kind: "c"; mode: 1; }[]; }' is not assignable to type '{ items: Item[]; }'.
+          Types of property 'items' are incompatible.
+            Type '{ kind: "c"; mode: 1; }[]' is not assignable to type 'Item[]'.
+              Type '{ kind: "c"; mode: 1; }' is not assignable to type 'Item'.
+                Types of property 'kind' are incompatible.
+                  Type '"c"' is not assignable to type '"a" | "b"'.
+a.ts(51,14): error TS2322: Type 'Api<Endpoint<"items", { page: { size: number; }; }, { items: { kind: "a"; mode: 1; }[]; }> | Fixed>' is not assignable to type 'Items<{ kind: "only"; mode: 1; }>'.
+  Type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "a"; mode: 1; }[]; }> | Fixed' is not assignable to type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "only"; mode: 1; }[]; }> | Fixed'.
+    Type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "a"; mode: 1; }[]; }>' is not assignable to type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "only"; mode: 1; }[]; }> | Fixed'.
+      Type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "a"; mode: 1; }[]; }>' is not assignable to type 'Endpoint<"items", { page: { size: number; }; }, { items: { kind: "only"; mode: 1; }[]; }>'.
+        Type '{ items: { kind: "a"; mode: 1; }[]; }' is not assignable to type '{ items: { kind: "only"; mode: 1; }[]; }'.
+          Types of property 'items' are incompatible.
+            Type '{ kind: "a"; mode: 1; }[]' is not assignable to type '{ kind: "only"; mode: 1; }[]'.
+              Type '{ kind: "a"; mode: 1; }' is not assignable to type '{ kind: "only"; mode: 1; }'.
+                Types of property 'kind' are incompatible.
+                  Type '"a"' is not assignable to type '"only"'.

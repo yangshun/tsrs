@@ -423,6 +423,18 @@ module comment has the argument. On in every mode, Go-compatible history include
 | `TSRS_INFER_MEMO_STATS` | `1` | at exit, one line on stderr: lookups, hits, the `inferFromTypes` steps the hits skipped, stores, and why long walks were not stored (shadow mode prints it too) |
 | `TSRS_INFER_MEMO_MIN_STEPS` | default `16` | the shortest walk (in `inferFromTypes` steps) that is stored; lower stores more walks (more memory, more lookups that pay) |
 
+## The second walk from a contextual type and its shadow mode: `TSRS_INFER_REPEAT`
+
+Before inferring a generic call's type arguments from its arguments, the checker infers from the call's contextual type
+to the signature's return type twice, into the call's context and into the one that becomes the return mapper. When both
+walks have the same inputs, the second starts with the `visited` entries of the first for the visits that had no effect,
+and passes over those pairs (`crates/tsrs_checker/src/inferrepeat.rs`; the module comment has the argument,
+notes/perf-infer-repeat.md the measurements). On in every mode.
+
+| variable | values | effect |
+| --- | --- | --- |
+| `TSRS_INFER_REPEAT` | unset (on in every mode), `0`/`off`, `shadow` | `shadow` makes the passed-over visits as well and panics unless each has no effect and ends with the inference priority of the first walk |
+
 ## Return-type inference that cannot add a candidate: `TSRS_DEAD_RETURN_INFERENCE`
 
 Before inferring a generic call's type arguments from its arguments, the checker infers from the call's contextual type

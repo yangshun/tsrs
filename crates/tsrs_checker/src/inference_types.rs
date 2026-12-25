@@ -44,6 +44,11 @@ pub struct InferenceState {
     pub(crate) next: Cell<Option<P<InferenceState>>>,
     /// The walk called `clear_cached_inferences` (the inference memo, infermemo.rs).
     pub(crate) cleared_inferences: Cell<bool>,
+    /// The walk lists its `invokeOnce` visits that had effects (inferrepeat.rs).
+    pub(crate) keeps_effects: Cell<bool>,
+    pub(crate) visits_with_effects: RefCell<Vec<InferenceKey>>,
+    /// Shadow mode of inferrepeat.rs: the visits to check. Empty otherwise.
+    pub(crate) shadow_visited: RefCell<FxHashMap<InferenceKey, InferencePriority>>,
     /// A walk's budget of `inferFromTypes` steps (deadreturn.rs), 0 for none, and the steps it has taken, counted only
     /// with a budget. Only the walk's own steps count, not those of other walks that run while it does (resolving a
     /// member's type for the first time, a nested `inferTypes`).

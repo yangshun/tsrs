@@ -176,6 +176,9 @@ pub struct FlowMemo {
     /// Shadow mode: where each slot's value came from (reference node, depth), for reports.
     shadow_origin: Vec<(Option<P<Node>>, u32)>,
     pub(crate) shadow_origin_next: (Option<P<Node>>, u32),
+    /// How often a frame was tainted (wrapping): unlike the registers, it tells whether anything between two points
+    /// was (inferrepeat.rs).
+    pub(crate) taints: u32,
     serial: u32,
     regs: Regs,
     /// Identifies the current `Checker::flow_type_cache`: the serial of its reset; saved and restored with it. Starts
@@ -211,6 +214,7 @@ impl FlowMemo {
             shadow_keys: Vec::new(),
             shadow_origin: Vec::new(),
             shadow_origin_next: (None, 0),
+            taints: 0,
             serial: 1,
             regs: FRESH_REGS,
             type_cache_epoch: UNTAINTED,
@@ -335,6 +339,7 @@ impl FlowMemo {
 
     #[inline]
     pub(crate) fn taint(&mut self, source: u32) {
+        self.taints = self.taints.wrapping_add(u32::from(source != UNTAINTED));
         if source < self.regs.transient {
             self.regs.transient = source;
         }
@@ -368,6 +373,7 @@ impl FlowMemo {
 
     #[inline]
     pub(crate) fn taint_reference(&mut self, source: u32) {
+        self.taints = self.taints.wrapping_add(u32::from(source != UNTAINTED));
         if source < self.regs.reference {
             self.regs.reference = source;
         }

@@ -1477,6 +1477,7 @@ impl Checker {
                         _ => 0,
                     };
                     let mut out_of_steps = false;
+                    let mut first_walk = None;
                     let outer_context = self.get_inference_context(node);
                     let is_from_binding_pattern = !skip_binding_patterns
                         && self.get_contextual_type(node, ContextFlags::SkipBindingPatterns)
@@ -1529,6 +1530,7 @@ impl Checker {
                             inference_target_type,
                             InferencePriority::RETURN_TYPE,
                             budget,
+                            ReturnTypeWalk::First(&mut first_walk),
                         );
                         // The snapshot is garbage now unless its mapper was stored (notes/mem-scoped-arenas.md).
                         if let Some(cloned) = cloned {
@@ -1562,6 +1564,7 @@ impl Checker {
                             inference_target_type,
                             InferencePriority::RETURN_TYPE,
                             budget,
+                            ReturnTypeWalk::Second(first_walk),
                         );
                     }
                     if out_of_steps {
