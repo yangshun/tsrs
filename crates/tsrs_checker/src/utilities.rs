@@ -967,7 +967,7 @@ fn composite_mapper_m2(m: P<TypeMapper>) -> P<TypeMapper> {
 }
 
 // Go `t.AsLiteralType().value.(string)` and friends.
-fn literal_string_value(t: P<Type>) -> &'static str {
+pub(crate) fn literal_string_value(t: P<Type>) -> &'static str {
     match t.as_literal_type().value.get() {
         Some(LiteralValue::String(s)) => s,
         _ => panic!("interface conversion: literal value is not a string"),

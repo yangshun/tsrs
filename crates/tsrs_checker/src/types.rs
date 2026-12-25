@@ -2362,6 +2362,14 @@ pub(crate) fn peek_member_hashed(
     lazy.slots.get().and_then(|slots| slots[index].get()).map(Some)
 }
 
+/// Whether resolved object type `t` has no member named `key`, without instantiating one.
+pub(crate) fn lacks_member(t: P<Type>, key: ast::HashedName<'_>) -> bool {
+    if let Some(members) = t.as_structured_type().members() {
+        return members.index_of_hashed(key).is_none();
+    }
+    get_lazy_state(t).is_none_or(|lazy| lazy.layout.members.index_of_hashed(key).is_none())
+}
+
 // types.go:1204
 pub(crate) fn has_properties(t: P<Type>) -> bool {
     if !t.as_structured_type().properties().is_empty() {

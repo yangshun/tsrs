@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "strict": true, "noEmit": true, "target": "es2022", "types": [], "allowJs": true, "checkJs": true },
+  "files": ["main.ts", "defined.js", "module.ts"]
+}

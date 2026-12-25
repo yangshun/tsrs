@@ -2816,6 +2816,12 @@ impl Checker {
         t: P<Type>,
     ) -> &'static [P<Symbol>] {
         let d = t.as_union_or_intersection_type();
+        if d.resolved_properties().is_none()
+            && t.flags().intersects(TypeFlags::Intersection)
+            && let Some(props) = self.properties_of_settled_intersection(t)
+        {
+            d.set_resolved_properties(Some(props));
+        }
         if d.resolved_properties().is_none() {
             let mut checked: FxHashSet<&'static str> = FxHashSet::default();
             let mut props: Vec<P<Symbol>> = Vec::new();
@@ -3566,6 +3572,7 @@ impl Checker {
         if !t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
             self.note_layout_part_resolution(t);
             self.members_resolving += 1;
+            self.members_in_progress.push(t);
             if t.flags().intersects(TypeFlags::Object) {
                 if t.object_flags()
                     .intersects(ObjectFlags::ClassOrInterface | ObjectFlags::Reference)
@@ -3587,6 +3594,7 @@ impl Checker {
             } else {
                 panic!("Unhandled case in resolveStructuredTypeMembers");
             }
+            self.members_in_progress.pop();
             self.end_members_resolving();
         }
         t.as_structured_type()

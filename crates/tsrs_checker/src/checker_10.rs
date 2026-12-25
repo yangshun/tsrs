@@ -2551,17 +2551,33 @@ impl Checker {
             modifiers_type,
             template_modifiers,
             lazy,
+            modifiers_prop: None,
         };
         if Self::is_mapped_type_with_keyof_constraint_declaration(t) {
             // We have a { [P in keyof T]: X }
-            self.for_each_mapped_type_property_key_type_and_index_signature_key_type(
-                modifiers_type,
-                include,
-                false, /*stringsOnly*/
-                |c, key_type| {
-                    mapped_type_add_member_for_key_type(c, &mut state, key_type);
-                },
-            );
+            // tsrs: `for_each_mapped_type_property_key_type_and_index_signature_key_type`, which passes on the property
+            // of a key type too: looking its name up in the modifiers type finds it again.
+            let props = self.get_properties_of_type(modifiers_type);
+            members.reserve(props.len());
+            let lookup_finds_listed = self.lookup_finds_listed_properties(modifiers_type);
+            let epoch = self.members_reset_epoch;
+            for &prop in props {
+                let key_type = self.get_literal_type_from_property(prop, include, false);
+                state.modifiers_prop = (lookup_finds_listed
+                    && epoch == self.members_reset_epoch
+                    && key_type.flags().intersects(TypeFlags::StringLiteral)
+                    && literal_string_value(key_type) == prop.name())
+                .then_some(prop);
+                mapped_type_add_member_for_key_type(self, &mut state, key_type);
+            }
+            state.modifiers_prop = None;
+            if modifiers_type.flags().intersects(TypeFlags::Any) {
+                mapped_type_add_member_for_key_type(self, &mut state, self.string_type);
+            } else {
+                for info in self.get_index_infos_of_type(modifiers_type) {
+                    mapped_type_add_member_for_key_type(self, &mut state, info.key_type());
+                }
+            }
         } else {
             let lower_bound = self.get_lower_bound_of_key_type(constraint_type);
             for_each_type(self, lower_bound, |c, key_type| {
@@ -2645,12 +2661,15 @@ impl Checker {
         key_type: P<Type>,
         prop_name_type: P<Type>,
         prop_name: &str,
+        known_modifiers_prop: Option<P<Symbol>>,
     ) -> P<Symbol> {
-        let mut modifiers_prop = None;
-        if is_type_usable_as_property_name(key_type) {
-            modifiers_prop =
-                self.get_property_of_type(modifiers_type, &get_property_name_from_type(key_type));
-        }
+        let modifiers_prop = match known_modifiers_prop {
+            Some(prop) => Some(prop),
+            None if is_type_usable_as_property_name(key_type) => {
+                self.get_property_of_type(modifiers_type, &get_property_name_from_type(key_type))
+            }
+            None => None,
+        };
         let is_optional = template_modifiers.intersects(MappedTypeModifiers::IncludeOptional)
             || !template_modifiers.intersects(MappedTypeModifiers::ExcludeOptional)
                 && modifiers_prop.is_some_and(|p| p.flags().intersects(SymbolFlags::Optional));
@@ -2863,6 +2882,7 @@ impl Checker {
                 key_type,
                 key_type,
                 name,
+                None,
             ));
         }
         lazy.members.borrow_mut().insert(name.to_string(), member);
@@ -2931,6 +2951,8 @@ struct MappedTypeMembersState {
     modifiers_type: P<Type>,
     template_modifiers: MappedTypeModifiers,
     lazy: Option<std::rc::Rc<LazyMappedTable>>,
+    /// The property of `modifiers_type` that the key type added now names, if that is known without looking it up.
+    modifiers_prop: Option<P<Symbol>>,
 }
 
 fn mapped_type_add_member_for_key_type_worker(
@@ -2970,6 +2992,7 @@ fn mapped_type_add_member_for_key_type_worker(
                 key_type,
                 prop_name_type,
                 &prop_name,
+                st.modifiers_prop,
             );
             st.members.set(prop.name(), prop);
         }

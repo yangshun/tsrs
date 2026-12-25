@@ -10,6 +10,7 @@ pub(crate) struct AliasInstantiationMemoKey {
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::borrow::Cow;
+use std::rc::Rc;
 use tsrs_ast as ast;
 use tsrs_ast::*;
 use tsrs_core::collections::OrderedSet;
@@ -64,15 +65,84 @@ impl Checker {
         prop
     }
 
-    /// Whether looking a name up in the constituents of intersection `t` finds the same symbol whenever it is done: no
-    /// members are being resolved, and the constituents are object types or primitive types (which have the members of
-    /// a global type), not types whose constraint is looked at.
+    /// Whether looking a name up in the constituents of intersection `t` finds the same symbol whenever it is done: the
+    /// constituents are object types whose members are not being resolved, or primitive types (which have the members of
+    /// a global type) while no members are, not types whose constraint is looked at.
     fn members_of_constituents_are_settled(&self, t: P<Type>) -> bool {
-        self.members_resolving == 0
-            && self.member_tables_resolving == 0
-            && t.types()
-                .iter()
-                .all(|t| t.flags().intersects(TypeFlags::Object | TypeFlags::Primitive))
+        self.member_tables_resolving == 0
+            && t.types().iter().all(|t| {
+                t.flags().intersects(TypeFlags::Object) && !self.members_in_progress.contains(t)
+                    || self.members_resolving == 0 && t.flags().intersects(TypeFlags::Primitive)
+            })
+    }
+
+    /// Whether `get_property_of_type(t, prop.name())` finds `prop` for each `prop` of `get_properties_of_type(t)`: both
+    /// read the same table (a module's also has members that are not listed under their name).
+    pub(crate) fn lookup_finds_listed_properties(&mut self, t: P<Type>) -> bool {
+        let t = self.get_reduced_apparent_type(t);
+        t.flags().intersects(TypeFlags::UnionOrIntersection)
+            || t.flags().intersects(TypeFlags::Object)
+                && t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+                && !self.members_in_progress.contains(&t)
+                && !t.symbol().is_some_and(|s| s.flags().intersects(SymbolFlags::ValueModule))
+    }
+
+    /// The properties of intersection `t`, for `get_properties_of_union_or_intersection_type`: the lists of the
+    /// constituents' properties give the names, in order, and the property of each name that only one of them has, so
+    /// that only the shared names are looked up. `None` if the names have to be looked up one by one.
+    pub(crate) fn properties_of_settled_intersection(
+        &mut self,
+        t: P<Type>,
+    ) -> Option<&'static [P<Symbol>]> {
+        if !self.members_of_constituents_are_settled(t) {
+            return None;
+        }
+        let mut counts = self.name_counts_pool.pop().unwrap_or_default();
+        counts.lists.clear();
+        for &constituent in t.types() {
+            // A lazy mapped type and a module do not answer a lookup from the list, and the declaration of an
+            // `Object.defineProperty` property is checked when it is looked up.
+            let looked_up = constituent
+                .symbol()
+                .is_some_and(|s| s.flags().intersects(SymbolFlags::ValueModule))
+                || self.lazy_members
+                    && constituent.object_flags_lazy()
+                        & (ObjectFlags::Mapped | ObjectFlags::MembersResolved)
+                        == ObjectFlags::Mapped;
+            let props = if looked_up { &[] } else { self.get_properties_of_type(constituent) };
+            if looked_up
+                || props
+                    .iter()
+                    .any(|p| p.declarations().iter().any(|&d| ast::is_call_expression(d)))
+            {
+                self.name_counts_pool.push(counts);
+                return None;
+            }
+            if !props.is_empty() {
+                counts.lists.push(props);
+            }
+        }
+        let props = match counts.lists.as_slice() {
+            [] => &[],
+            &[props] => props,
+            lists => {
+                counts.count_lists(lists.iter().map(|list| list.len()).sum());
+                let mut props: Vec<P<Symbol>> = Vec::with_capacity(counts.entries.len());
+                for (&(name, _, count), &(list, place)) in counts.entries.iter().zip(&counts.order)
+                {
+                    if count == 1 {
+                        props.push(counts.lists[list as usize][place as usize]);
+                    } else {
+                        props.extend(self.get_property_of_union_or_intersection_type(
+                            t, name, true, /*skipObjectFunctionPropertyAugment*/
+                        ));
+                    }
+                }
+                alloc_vec(props)
+            }
+        };
+        self.name_counts_pool.push(counts);
+        Some(props)
     }
 
     // checker.go:21793
@@ -96,10 +166,20 @@ impl Checker {
         let mut single_prop_pending = false;
         let mut merged_instantiations = false;
         let key = HashedName::new(name);
-        for &current in containing_type.types() {
+        let leaves = if is_union && containing_type.types().len() >= UnionLeaves::MIN_CONSTITUENTS {
+            self.union_leaves_that_have(containing_type, key, skip_object_function_property_augment)
+        } else {
+            None
+        };
+        for (i, &current) in containing_type.types().iter().enumerate() {
             let mut t = current;
             let prop: Option<P<Symbol>>;
-            if let Some(member) = self.get_value_member_of_resolved_object_type(
+            if let Some(leaves) = &leaves
+                && let Some(apparent) = leaves.apparent_type_without_property(self, i)
+            {
+                t = apparent;
+                prop = None;
+            } else if let Some(member) = self.get_value_member_of_resolved_object_type(
                 current,
                 key,
                 skip_object_function_property_augment,
@@ -386,6 +466,113 @@ impl Checker {
     }
 }
 
+/// The object types that the constituents of a large union are made of, for looking a name up in all of them.
+///
+/// The constituents of a union of intersections (`(A | B | ...) & Props`, spelled out) share most of theirs, and each
+/// lookup would search the shared ones once per constituent of the union.
+pub struct UnionLeaves {
+    /// Resolved object types, each once.
+    leaves: Vec<P<Type>>,
+    /// For each constituent of the union that is an intersection of such types: its apparent type and the leaves of its
+    /// reduced apparent type.
+    constituents: Vec<Option<(P<Type>, SmallVec<[u32; 8]>)>>,
+}
+
+/// `UnionLeaves` and which of the leaves may have a certain property.
+struct UnionLeavesWithProperty {
+    leaves: Rc<UnionLeaves>,
+    may_have: Vec<bool>,
+    epoch: u32,
+}
+
+impl UnionLeaves {
+    const MIN_CONSTITUENTS: usize = 32;
+}
+
+impl UnionLeavesWithProperty {
+    /// The apparent type of constituent `i` if it is known not to have the property.
+    #[inline]
+    fn apparent_type_without_property(&self, c: &Checker, i: usize) -> Option<P<Type>> {
+        let (apparent, leaves) = self.leaves.constituents[i].as_ref()?;
+        (c.members_reset_epoch == self.epoch
+            && !leaves.iter().any(|&leaf| self.may_have[leaf as usize]))
+        .then_some(*apparent)
+    }
+}
+
+impl Checker {
+    /// The leaves of `union_type` that may have the property `key`. `None` if they are not known (the first time a
+    /// property of the union is asked for) or a constituent could get the property from `Object` or `Function`.
+    fn union_leaves_that_have(
+        &mut self,
+        union_type: P<Type>,
+        key: HashedName<'_>,
+        skip_object_function_property_augment: bool,
+    ) -> Option<UnionLeavesWithProperty> {
+        if !skip_object_function_property_augment && self.may_be_augment_member(key) {
+            return None;
+        }
+        let epoch = self.members_reset_epoch;
+        let leaves = match &self.union_leaves {
+            Some((t, made_in, leaves)) if *t == union_type && *made_in == epoch => {
+                Rc::clone(leaves)
+            }
+            _ => {
+                if self.last_large_union.replace(union_type) != Some(union_type)
+                    || self.early_marked != 0
+                {
+                    return None;
+                }
+                let leaves = Rc::new(Self::new_union_leaves(union_type));
+                self.union_leaves = Some((union_type, epoch, Rc::clone(&leaves)));
+                leaves
+            }
+        };
+        let may_have = leaves.leaves.iter().map(|&t| !lacks_member(t, key)).collect();
+        Some(UnionLeavesWithProperty { leaves, may_have, epoch })
+    }
+
+    /// Reads only what an earlier lookup in each constituent has computed; other constituents are left out.
+    fn new_union_leaves(union_type: P<Type>) -> UnionLeaves {
+        let mut leaves: Vec<P<Type>> = Vec::new();
+        let mut places: FxHashMap<P<Type>, u32> = FxHashMap::default();
+        let computed = |t: P<Type>| {
+            t.flags().intersects(TypeFlags::Intersection)
+                && t.object_flags()
+                    & (ObjectFlags::IsNeverIntersectionComputed | ObjectFlags::IsNeverIntersection)
+                    == ObjectFlags::IsNeverIntersectionComputed
+        };
+        let constituents = union_type.types().iter().map(|&t| {
+            // `get_apparent_type(t)`, and `get_reduced_apparent_type` of that.
+            if !t.flags().intersects(TypeFlags::Intersection) {
+                return None;
+            }
+            let apparent = t.as_intersection_type().resolved_apparent_type()?;
+            if !computed(apparent) {
+                return None;
+            }
+            let reduced = apparent.as_intersection_type().resolved_apparent_type()?;
+            if !computed(reduced)
+                || reduced.types().iter().any(|t| {
+                    t.flags() != TypeFlags::Object
+                        || !t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+                })
+            {
+                return None;
+            }
+            let leaves = reduced.types().iter().map(|&leaf| {
+                *places.entry(leaf).or_insert_with(|| {
+                    leaves.push(leaf);
+                    leaves.len() as u32 - 1
+                })
+            });
+            Some((apparent, leaves.collect()))
+        });
+        let constituents = constituents.collect();
+        UnionLeaves { leaves, constituents }
+    }
+}
+
 /// The flags of the properties that `create_union_or_intersection_property` combines.
 struct SourcePropertyFlags {
     check_flags: CheckFlags,
@@ -463,7 +650,7 @@ pub struct NameCounts {
     pub lists: Vec<&'static [P<Symbol>]>,
     /// (name, name hash, count), in first-occurrence order.
     pub entries: Vec<(&'static str, u32, i32)>,
-    /// The first place of each entry's name, as (list, position in it) (`count_shared_names`).
+    /// The first place of each entry's name, as (list, position in it), after `count_lists`.
     pub order: Vec<(u32, u32)>,
     /// Open addressing over `entries`: 0 is empty, otherwise an entry index plus one.
     pub table: Vec<u32>,
@@ -546,6 +733,7 @@ impl NameCounts {
 
     pub fn count_lists(&mut self, total: usize) {
         self.entries.clear();
+        self.order.clear();
         let size = (total * 2).max(16).next_power_of_two();
         self.table.clear();
         self.table.resize(size, 0);
@@ -555,7 +743,7 @@ impl NameCounts {
         };
         // Property names are unique within each constituent, so the first
         // constituent's names can be added without looking them up.
-        for prop in first {
+        for (p, prop) in first.iter().enumerate() {
             let name = prop.name();
             let hash = HashedName::new(name).hash();
             let mut i = hash as usize & mask;
@@ -563,16 +751,18 @@ impl NameCounts {
                 i = (i + 1) & mask;
             }
             self.entries.push((name, hash, 1));
+            self.order.push((0, p as u32));
             self.table[i] = self.entries.len() as u32;
         }
-        for &list in rest {
-            for prop in list {
+        for (l, &list) in rest.iter().enumerate() {
+            for (p, prop) in list.iter().enumerate() {
                 let name = prop.name();
                 let hash = HashedName::new(name).hash();
                 let mut i = hash as usize & mask;
                 loop {
                     let slot = self.table[i];
                     if slot == 0 {
+                        self.order.push((l as u32 + 1, p as u32));
                         self.entries.push((name, hash, 1));
                         self.table[i] = self.entries.len() as u32;
                         break;

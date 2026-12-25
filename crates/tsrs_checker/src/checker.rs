@@ -1380,6 +1380,12 @@ pub struct Checker {
     /// tsrs: the instantiated symbols whose types are being computed. A type stored for one of them meanwhile is
     /// replaced when the outer computation ends (`intersection_property_reduces_to_never`).
     pub(crate) instantiated_symbols_resolving: Vec<P<Symbol>>,
+    /// The types whose members `resolve_structured_type_members` is resolving, outermost first.
+    pub(crate) members_in_progress: Vec<P<Type>>,
+    /// `UnionLeaves` of the large union asked for a property last, and the `members_reset_epoch` it was made in.
+    pub(crate) union_leaves: Option<(P<Type>, u32, std::rc::Rc<crate::checker_11::UnionLeaves>)>,
+    /// The large union whose property was created last (`union_leaves` is made for the second one in a row).
+    pub(crate) last_large_union: Option<P<Type>>,
     /// `contextual_property_type_of_large_union` (`checker_15.rs`): per (union, name hash), the name, the
     /// `members_reset_epoch` it was computed in and the positions of the constituents that can contribute.
     pub(crate) contextual_relevant:
@@ -1911,6 +1917,9 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         long_property_lists: FxHashMap::default(),
         name_counts_pool: Vec::new(),
         instantiated_symbols_resolving: Vec::new(),
+        members_in_progress: Vec::new(),
+        union_leaves: None,
+        last_large_union: None,
         contextual_relevant: FxHashMap::default(),
         discriminant_property_types: FxHashMap::default(),
         constituent_flags: FxHashMap::default(),
@@ -2487,6 +2496,9 @@ impl Checker {
             long_property_lists: FxHashMap::default(),
             name_counts_pool: Vec::new(),
             instantiated_symbols_resolving: Vec::new(),
+            members_in_progress: Vec::new(),
+            union_leaves: None,
+            last_large_union: None,
             contextual_relevant: FxHashMap::default(),
             discriminant_property_types: FxHashMap::default(),
             constituent_flags: FxHashMap::default(),

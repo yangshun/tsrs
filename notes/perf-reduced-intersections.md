@@ -57,3 +57,38 @@ Linux x86-64, 4 vCPUs, release code without LTO and PGO, base against new, inter
   pairs, seen in two runs). Likely cause (not measured, the machine has no cache counters): about half of the lookups
   find nothing, `hashbrown` answers those from its control bytes, an eighth of the memory, and a table of slots alone
   reads the slots every time.
+
+## Part 2: listing properties without looking each one up
+
+What the profile of mui-docs showed next. Resolving mapped types took 14% of its check (620,480 keys, most of them
+`Partial` over 257 to 512 properties), and 1.3M of the lookups of a name in an intersection found nothing, most
+of them for two `Partial`s over a union of 214 intersections, asked for 1,276 names each.
+
+1. `properties_of_settled_intersection` (`checker_11.rs`): the lists of the constituents' properties already hold the
+   property of every name that one constituent has. Only the names that two of them have are looked up. Before, each
+   name was looked up in every constituent.
+2. `resolve_mapped_type_members` goes through the properties of the modifiers type and then looked each of them up again
+   by name. A key type with the property's own name now brings the property along, and the member table is sized once.
+3. `UnionLeaves`: the constituents of a large union of intersections share most of their object types. From the second
+   property of such a union (32 constituents or more) on, a name is looked up once in each distinct object type, and the
+   intersections made only of types without it are not looked at.
+
+The conditions of part 1 are looser by one step: a type can be read while others are being resolved
+(`members_in_progress` tells which), only not while it is being resolved itself. Modules, `Object.defineProperty`
+properties and mapped types with a lazy table are still looked up name by name.
+
+A temporary shadow check compared every answer that skips work with the lookup it replaces, and every property left out
+of a cache with what later lookups found, over the whole suite and the four projects, in default and fast mode. It found
+one mistake in part 1 (a copy made for merged instantiations was not cached) and nothing after that was fixed.
+`testdata/regressions/intersection-property-lists` has the cases.
+
+Both parts against the base, measured as above (wall, CPU and RSS are medians of 7 runs, 5 with `--fast`):
+
+| project | instructions, part 1 | instructions, both | wall / CPU / peak RSS, default | wall / CPU / peak RSS, `--fast` |
+| --- | ---: | ---: | ---: | ---: |
+| mui-docs | -3.85% | -10.92% | -10.5% / -11.0% / -11.3% | -10.6% / -10.7% / -13.2% |
+| supabase-studio | -0.14% | -0.82% | -0.1% / +0.5% / -2.1% | -4.9% / -5.7% / -1.8% |
+| t3code-server | -0.08% | -0.38% | -1.8% / -1.2% / -0.6% | -1.0% / -1.6% / -0.6% |
+| webpack | -0.05% | +0.08% | +1.0% / +0.6% / 0.0% | -2.8% / -2.6% / -0.1% |
+
+The `Types` and `Instantiations` counters are the same as the base's on all four projects with one checker.

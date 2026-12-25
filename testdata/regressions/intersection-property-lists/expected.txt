@@ -1,0 +1,62 @@
+main.ts(20,7): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(21,7): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(22,7): error TS2540: Cannot assign to 'id' because it is a read-only property.
+main.ts(23,7): error TS2322: Type 'number | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+main.ts(24,7): error TS2322: Type '"00" | "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24" | "25" | "26" | ... 22 more ... | "49"' is not assignable to type '"00"'.
+  Type '"01"' is not assignable to type '"00"'.
+main.ts(25,7): error TS2322: Type '"00" | "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24" | "25" | "26" | ... 22 more ... | "49"' is not assignable to type '"00"'.
+  Type '"01"' is not assignable to type '"00"'.
+main.ts(26,26): error TS2339: Property 'only07' does not exist on type 'Large'.
+  Property 'only07' does not exist on type 'Variant<"00">'.
+main.ts(27,20): error TS2339: Property 'nothing' does not exist on type 'Large'.
+  Property 'nothing' does not exist on type 'Variant<"00">'.
+main.ts(28,7): error TS2322: Type '(v: PropertyKey) => boolean' is not assignable to type 'string'.
+main.ts(29,7): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(30,12): error TS2345: Argument of type '"00"' is not assignable to parameter of type 'never'.
+main.ts(32,9): error TS2322: Type '"07"' is not assignable to type '"08"'.
+main.ts(35,9): error TS2322: Type '"31"' is not assignable to type '"30"'.
+main.ts(41,7): error TS2322: Type '"00" | "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24" | "25" | "26" | ... 23 more ... | undefined' is not assignable to type '"00"'.
+  Type 'undefined' is not assignable to type '"00"'.
+main.ts(42,7): error TS2322: Type 'boolean | undefined' is not assignable to type 'number'.
+  Type 'undefined' is not assignable to type 'number'.
+main.ts(45,7): error TS2322: Type '"id" | "item" | "kind" | "pick" | "shared" | "size" | "toString" | unique symbol' is not assignable to type '"zzz"'.
+  Type '"id"' is not assignable to type '"zzz"'.
+main.ts(46,8): error TS2339: Property 'only07' does not exist on type 'LargeCommon'.
+main.ts(47,8): error TS2540: Cannot assign to 'id' because it is a read-only property.
+main.ts(52,7): error TS2339: Property 'id' does not exist on type 'Mixed'.
+  Property 'id' does not exist on type 'string'.
+main.ts(53,7): error TS2339: Property 'nothing' does not exist on type 'Mixed'.
+  Property 'nothing' does not exist on type 'string'.
+main.ts(54,7): error TS2339: Property 'length' does not exist on type 'Mixed'.
+  Property 'length' does not exist on type 'Derived'.
+main.ts(55,18): error TS2339: Property 'nothing' does not exist on type 'string'.
+main.ts(60,7): error TS2322: Type '{ b: 1; }' is not assignable to type 'Listed'.
+  Property 'a' is missing in type '{ b: 1; }' but required in type '{ b: 1; a: string; }'.
+main.ts(61,7): error TS2322: Type '"a" | "b" | "c" | "d" | keyof Shared' is not assignable to type '"zzz"'.
+  Type '"a"' is not assignable to type '"zzz"'.
+main.ts(64,7): error TS2322: Type 'Copy<Listed>' is not assignable to type '{ a: number; }'.
+  Types of property 'a' are incompatible.
+    Type 'string' is not assignable to type 'number'.
+main.ts(65,6): error TS2540: Cannot assign to 'd' because it is a read-only property.
+main.ts(67,1): error TS2322: Type '"c"' is not assignable to type '2'.
+main.ts(68,7): error TS2322: Type 'Copy<Listed>' is not assignable to type 'Required<Listed>'.
+  Types of property 'size' are incompatible.
+    Type 'number | undefined' is not assignable to type 'number'.
+      Type 'undefined' is not assignable to type 'number'.
+main.ts(71,1): error TS2322: Type '4' is not assignable to type '3'.
+main.ts(72,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(76,7): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(78,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(79,9): error TS2339: Property 'guarded' does not exist on type 'Copy<Derived & { own: 1; }>'.
+main.ts(85,7): error TS2322: Type '1' is not assignable to type '"s"'.
+main.ts(86,7): error TS2322: Type '2' is not assignable to type '"n"'.
+main.ts(87,7): error TS2322: Type '3' is not assignable to type '"d"'.
+main.ts(88,7): error TS2322: Type '4' is not assignable to type '"e"'.
+main.ts(91,7): error TS2322: Type '1 | 2' is not assignable to type '"b"'.
+  Type '1' is not assignable to type '"b"'.
+main.ts(95,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(96,8): error TS2339: Property 'OnlyType' does not exist on type 'Copy<typeof import("<dir>/module") & { extra: 1; }>'.
+main.ts(97,8): error TS2339: Property 'Hidden' does not exist on type 'Copy<typeof import("<dir>/module") & { extra: 1; }>'.
+main.ts(100,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(103,7): error TS2322: Type 'Copy<Loop & { first: Loop; }>' is not assignable to type 'number'.
