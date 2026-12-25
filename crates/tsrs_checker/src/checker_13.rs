@@ -49,6 +49,26 @@ pub(crate) struct EffectMark {
     pub(crate) taints: u32,
 }
 
+/// tsrs-only: the mapped constituents `Checker::get_repeated_index_type` has seen under one union.
+type RepeatedIndexTypes = FxHashMap<P<Type>, RepeatedIndexType>;
+
+/// tsrs-only: what the last computation of a constituent's index type gave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RepeatedIndexType {
+    result: P<Type>,
+    /// The instantiations it counted.
+    instantiations: u32,
+    /// `instantiation_count` after it.
+    count_after: u32,
+    epoch: u32,
+    /// It reported diagnostics, all of them reported before.
+    reported_again: bool,
+    /// It read only finished state and checked no expression.
+    finished: bool,
+    /// It was finished and had no other effect, and the one before was finished too, with the same answer.
+    steady: bool,
+}
+
 /// tsrs-only (`--fast`): 2-hit steady-state memo entry that preserves steady-state instantiation counts.
 #[derive(Clone, Copy)]
 pub(crate) enum SteadyMemoEntry<T> {
@@ -2573,15 +2593,23 @@ impl Checker {
         if go_history && t.types().len() >= 16 {
             return self
                 .steady_memoized(SteadyKind::KeyofUnion(index_flags), t, |c| {
-                    let types: Vec<P<Type>> =
-                        t.types().iter().map(|&m| c.get_index_type_ex(m, index_flags)).collect();
+                    let mut repeats = RepeatedIndexTypes::default();
+                    let types: Vec<P<Type>> = t
+                        .types()
+                        .iter()
+                        .map(|&m| c.get_index_type_of_union_member(m, index_flags, &mut repeats))
+                        .collect();
                     Some(c.get_intersection_type(&types))
                 })
                 .unwrap();
         }
         if go_history || t.types().len() < 16 {
-            let types: Vec<P<Type>> =
-                t.types().iter().map(|&m| self.get_index_type_ex(m, index_flags)).collect();
+            let mut repeats = RepeatedIndexTypes::default();
+            let types: Vec<P<Type>> = t
+                .types()
+                .iter()
+                .map(|&m| self.get_index_type_of_union_member(m, index_flags, &mut repeats))
+                .collect();
             return self.get_intersection_type(&types);
         }
         let can_read = self.member_tables_resolving == 0
@@ -2601,8 +2629,9 @@ impl Checker {
         let start_gen = self.members_resolving_gen;
         let mark = self.effect_mark();
         let mut types: Vec<P<Type>> = Vec::with_capacity(t.types().len());
+        let mut repeats = RepeatedIndexTypes::default();
         for &m in t.types() {
-            let k = self.get_index_type_ex(m, index_flags);
+            let k = self.get_index_type_of_union_member(m, index_flags, &mut repeats);
             types.push(k);
             if k == self.error_type && self.instantiation_count >= 5_000_000 {
                 return self.get_intersection_type(&types);
@@ -2612,6 +2641,112 @@ impl Checker {
         if can_write {
             self.record_index_type_memo(key, prev, mark, start_gen, result);
         }
+        result
+    }
+
+    /// `get_index_type_ex` of member `m` of a union. The members of a union that came from a cross product
+    /// (`(A | B) & (C | D)`) are intersections of a few distinct types, so a mapped type with an `as` clause would have
+    /// its keys instantiated again for every member it is part of; `repeats` holds the ones seen under this union.
+    fn get_index_type_of_union_member(
+        &mut self,
+        m: P<Type>,
+        index_flags: IndexFlags,
+        repeats: &mut RepeatedIndexTypes,
+    ) -> P<Type> {
+        if !m.flags().intersects(TypeFlags::Intersection) {
+            return self.get_index_type_ex(m, index_flags);
+        }
+        let t = self.get_reduced_type(m);
+        if !t.flags().intersects(TypeFlags::Intersection)
+            || self.should_defer_index_type(t, index_flags)
+        {
+            return self.get_index_type_ex(m, index_flags);
+        }
+        let types: SmallVec<[P<Type>; 4]> = t
+            .types()
+            .iter()
+            .map(|&t| {
+                if t.object_flags().intersects(ObjectFlags::Mapped) {
+                    self.get_repeated_index_type(t, index_flags, repeats)
+                } else {
+                    self.get_index_type_ex(t, index_flags)
+                }
+            })
+            .collect();
+        self.get_union_type(&types)
+    }
+
+    /// tsrs-only: `get_index_type_ex` of a constituent, answered from `repeats` once two computations under the same
+    /// union gave the same type for the same number of instantiations, both from finished state, and the second had no
+    /// other effect.
+    ///
+    /// The computations run one after the other from the same place, so they see the same instantiation depth, active
+    /// mappers, current node and types being resolved. One that read state another member of the union can still change
+    /// (whether an anonymous type's members are resolved, say) tainted the flow memo and does not count. Everything
+    /// else they read is a cache that only grows: the first computation left an entry for whatever the second looked
+    /// up, and a third would find the same entries.
+    ///
+    /// The one input left is `instantiation_count`: an answer charges what the computation would have, and one that
+    /// would reach the limit runs, to report TS2589 where it does. A computation that checked an expression (a numeric
+    /// or computed property name) started the count over, which an answer would not, so it does not count either. Past
+    /// the limit nothing is counted any more and every computation reports the same TS2589, which the collection
+    /// already has.
+    fn get_repeated_index_type(
+        &mut self,
+        t: P<Type>,
+        index_flags: IndexFlags,
+        repeats: &mut RepeatedIndexTypes,
+    ) -> P<Type> {
+        let prev = repeats.get(&t).copied();
+        if let Some(prev) = prev
+            && prev.steady
+            && prev.epoch == self.members_reset_epoch
+            && (self.instantiation_count.saturating_add(prev.instantiations) < 5_000_000
+                && prev.count_after < 5_000_000
+                || prev.instantiations == 0 && prev.count_after == self.instantiation_count)
+        {
+            self.instantiation_count += prev.instantiations;
+            self.total_instantiation_count += prev.instantiations;
+            // The memos around this one see that it reported something.
+            self.diagnostic_adds =
+                self.diagnostic_adds.wrapping_add(u32::from(prev.reported_again));
+            return prev.result;
+        }
+        let mark = self.effect_mark();
+        let symbol_count = self.symbol_count;
+        let (taints, expression_checks) = (self.flow_memo.taints, self.expression_checks);
+        let reported = self.diagnostics.count() + self.suggestion_diagnostics.count();
+        let result = self.get_index_type_ex(t, index_flags);
+        let instantiations = self.total_instantiation_count - mark.total_instantiation_count;
+        let finished =
+            self.flow_memo.taints == taints && self.expression_checks == expression_checks;
+        let clean = finished
+            && self.symbol_count == symbol_count
+            && self.diagnostics.count() + self.suggestion_diagnostics.count() == reported
+            && self.instantiation_count == mark.instantiation_count.wrapping_add(instantiations)
+            && EffectMark {
+                instantiation_count: mark.instantiation_count,
+                total_instantiation_count: mark.total_instantiation_count,
+                diagnostic_adds: mark.diagnostic_adds,
+                ..self.effect_mark()
+            } == mark;
+        let entry = RepeatedIndexType {
+            result,
+            instantiations,
+            count_after: self.instantiation_count,
+            epoch: self.members_reset_epoch,
+            reported_again: self.diagnostic_adds != mark.diagnostic_adds,
+            finished,
+            steady: clean
+                && prev.is_some_and(|p| {
+                    p.finished
+                        && p.result == result
+                        && p.instantiations == instantiations
+                        && p.epoch == self.members_reset_epoch
+                        && (p.count_after < 5_000_000) == (self.instantiation_count < 5_000_000)
+                }),
+        };
+        repeats.insert(t, entry);
         result
     }
 
