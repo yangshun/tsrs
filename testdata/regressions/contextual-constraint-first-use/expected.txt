@@ -1,0 +1,7 @@
+a.ts(8,16): error TS7022: 'k' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+a.ts(8,27): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+a.ts(10,23): error TS2502: 'q' is referenced directly or indirectly in its own type annotation.
+a.ts(10,50): error TS2313: Type parameter 'T' has a circular constraint.
+a.ts(11,3): error TS7023: 'm' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+a.ts(12,19): error TS2322: Type '{ q: number; }' is not assignable to type 'T & (string | undefined)'.
+a.ts(12,49): error TS2322: Type 'undefined' is not assignable to type 'T & (string | undefined)'.

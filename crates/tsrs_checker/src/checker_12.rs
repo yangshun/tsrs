@@ -3317,7 +3317,9 @@ impl Checker {
         t: P<Type>,
         contextual_type: Option<P<Type>>,
     ) -> P<Type> {
-        if !may_widen_in_mutable_location(t) {
+        if !may_widen_in_mutable_location(t)
+            && !contextual_type.is_some_and(|c| self.has_unresolved_constraint(c))
+        {
             return t;
         }
         let mut t = t;
@@ -3326,6 +3328,18 @@ impl Checker {
             t = self.get_widened_unique_es_symbol_type(widened);
         }
         self.get_regular_type_of_literal_type(t)
+    }
+
+    /// Whether `is_literal_of_contextual_type` would find the base constraint of a type variable in `contextual_type` for
+    /// the first time. In a circular program it matters when that is.
+    fn has_unresolved_constraint(&self, contextual_type: P<Type>) -> bool {
+        let flags = contextual_type.flags();
+        if flags.intersects(TypeFlags::UnionOrIntersection) {
+            return !contextual_type.object_flags_lazy().intersects(ObjectFlags::PrimitiveUnion)
+                && contextual_type.types().iter().any(|&t| self.has_unresolved_constraint(t));
+        }
+        flags.intersects(TypeFlags::InstantiableNonPrimitive)
+            && self.resolved_base_constraint_of(contextual_type).is_none()
     }
 
     // checker.go:25992
