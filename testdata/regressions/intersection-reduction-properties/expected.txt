@@ -1,0 +1,40 @@
+main.ts(11,7): error TS2322: Type 'undefined' is not assignable to type '"a"'.
+main.ts(12,7): error TS2322: Type 'number | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+main.ts(13,10): error TS2540: Cannot assign to 'label' because it is a read-only property.
+main.ts(14,7): error TS2322: Type 'boolean | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+main.ts(15,14): error TS2322: Type 'string' is not assignable to type 'undefined'.
+main.ts(15,25): error TS2322: Type '3' is not assignable to type '1 | 2 | undefined'.
+main.ts(22,8): error TS2339: Property 'value' does not exist on type 'never'.
+  The intersection 'Tagged' was reduced to 'never' because property 'tag' has conflicting types in some constituents.
+main.ts(23,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(29,7): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(34,10): error TS2339: Property 'p' does not exist on type 'never'.
+  The intersection 'Deferred' was reduced to 'never' because property 'k' has conflicting types in some constituents.
+main.ts(37,7): error TS2322: Type '2' is not assignable to type '1'.
+main.ts(44,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(45,11): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'boolean' is not assignable to parameter of type 'number'.
+main.ts(51,13): error TS2339: Property 'shared' does not exist on type 'never'.
+  The intersection 'PrivateA & PrivateB' was reduced to 'never' because property 'secret' exists in multiple constituents and is private in some.
+main.ts(57,1): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(58,1): error TS2322: Type 'boolean' is not assignable to type 'string'.
+main.ts(63,7): error TS2322: Type '1' is not assignable to type '"a"'.
+main.ts(64,7): error TS2322: Type '1' is not assignable to type '"a"'.
+main.ts(65,7): error TS2322: Type '"a" | "b" | "c"' is not assignable to type '"z"'.
+  Type '"a"' is not assignable to type '"z"'.
+main.ts(66,7): error TS2322: Type 'Many' is not assignable to type '{ a: string; b: string; c: string; }'.
+  Types of property 'a' are incompatible.
+    Type 'number' is not assignable to type 'string'.
+main.ts(67,22): error TS2339: Property 'nope' does not exist on type 'Many'.
+main.ts(68,17): error TS2339: Property 'nope' does not exist on type 'string'.
+main.ts(72,23): error TS2339: Property 'kind' does not exist on type 'never'.
+  The intersection 'T & { kind: "b"; }' was reduced to 'never' because property 'kind' has conflicting types in some constituents.
+main.ts(73,9): error TS2322: Type 'undefined' is not assignable to type 'boolean'.
+main.ts(76,7): error TS2322: Type '3' is not assignable to type '4'.
+main.ts(82,7): error TS2322: Type '"n1"' is not assignable to type '"x"'.
+main.ts(83,41): error TS2339: Property 'id' does not exist on type 'never'.
+  The intersection 'Node1 & { next: Node2; } & Node2' was reduced to 'never' because property 'id' has conflicting types in some constituents.
+main.ts(87,11): error TS2540: Cannot assign to 'kind' because it is a read-only property.

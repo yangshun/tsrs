@@ -3071,7 +3071,7 @@ impl Checker {
     /// The cached answer of `get_type_of_symbol`'s per-kind functions, read without creating links or assigning an id,
     /// so that `get_type_of_symbol` returns it without a frame (the functions that compute it are out of line).
     #[inline]
-    fn resolved_type_of_value_symbol(&self, symbol: P<Symbol>) -> Option<P<Type>> {
+    pub(crate) fn resolved_type_of_value_symbol(&self, symbol: P<Symbol>) -> Option<P<Type>> {
         self.value_symbol_links.try_get_if_id_assigned(symbol)?.resolved_type.get()
     }
 
@@ -3096,8 +3096,10 @@ impl Checker {
             if let Some(loc) = self.inst_symbol_sites.remove(&symbol) {
                 crate::sitecount::hit_at("inst-symbol-type-resolved", "", loc);
             }
+            self.instantiated_symbols_resolving.push(symbol);
             let target_type = self.get_type_of_symbol(links.target().unwrap());
             let t = self.instantiate_type(target_type, links.mapper());
+            self.instantiated_symbols_resolving.pop();
             self.remember_type(&links.resolved_type, t);
         }
         links.resolved_type.get().unwrap()

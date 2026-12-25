@@ -1371,6 +1371,9 @@ pub struct Checker {
     pub(crate) long_property_lists: FxHashMap<(bool, u32), crate::relater_types::LongPropertyList>,
     /// Reused buffers for `some_property_reduces_to_never` (`checker_11.rs`), one per nested call.
     pub(crate) name_counts_pool: Vec<crate::checker_11::NameCounts>,
+    /// tsrs: the instantiated symbols whose types are being computed. A type stored for one of them meanwhile is
+    /// replaced when the outer computation ends (`intersection_property_reduces_to_never`).
+    pub(crate) instantiated_symbols_resolving: Vec<P<Symbol>>,
     /// `contextual_property_type_of_large_union` (`checker_15.rs`): per (union, name hash), the name, the
     /// `members_reset_epoch` it was computed in and the positions of the constituents that can contribute.
     pub(crate) contextual_relevant:
@@ -1898,6 +1901,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         unmatched_found_pool: Vec::new(),
         long_property_lists: FxHashMap::default(),
         name_counts_pool: Vec::new(),
+        instantiated_symbols_resolving: Vec::new(),
         contextual_relevant: FxHashMap::default(),
         discriminant_property_types: FxHashMap::default(),
         constituent_flags: FxHashMap::default(),
@@ -2470,6 +2474,7 @@ impl Checker {
             unmatched_found_pool: Vec::new(),
             long_property_lists: FxHashMap::default(),
             name_counts_pool: Vec::new(),
+            instantiated_symbols_resolving: Vec::new(),
             contextual_relevant: FxHashMap::default(),
             discriminant_property_types: FxHashMap::default(),
             constituent_flags: FxHashMap::default(),
