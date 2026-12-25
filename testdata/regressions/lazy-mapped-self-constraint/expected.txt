@@ -1,0 +1,13 @@
+class.ts(2,93): error TS2322: Type '{}' is not assignable to type 'T'.
+  'T' could be instantiated with an arbitrary type which could be unrelated to '{}'.
+class.ts(2,139): error TS2339: Property 'nope' does not exist on type 'T'.
+keyof.ts(2,38): error TS2322: Type '[]' is not assignable to type 'T'.
+  'T' could be instantiated with an arbitrary type which could be unrelated to '[]'.
+mutual.ts(1,78): error TS2322: Type '{}' is not assignable to type 'T'.
+  'T' could be instantiated with an arbitrary type which could be unrelated to '{}'.
+mutual.ts(1,95): error TS2322: Type '{}' is not assignable to type 'U'.
+  'U' could be instantiated with an arbitrary type which could be unrelated to '{}'.
+partial.ts(2,38): error TS2322: Type '[]' is not assignable to type 'T'.
+  'T' could be instantiated with an arbitrary type which could be unrelated to '[]'.
+validator.ts(4,57): error TS2322: Type '{}' is not assignable to type 'T'.
+  'T' could be instantiated with an arbitrary type which could be unrelated to '{}'.

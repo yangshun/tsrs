@@ -16,8 +16,8 @@ for work with a known answer. The work census (`--fast --checkers 1`) and call s
 
 ## Members of mapped types
 
-The lazy table of `{ [P in keyof T]: X }` (notes/lazy-members.md) now also serves an intersection `T`, and
-`{ [P in K]: X }` with `K` a union of 8 or more string literals. Two questions no longer create the members:
+The lazy table of `{ [P in keyof T]: X }` (notes/lazy-members.md) now also serves `{ [P in K]: X }` with `K` a union of 8
+or more string literals. Two questions no longer create the members:
 
 - Whether the type is weak: with a `?` modifier it is enough that `T` has a property.
 - Which names `somePropertyReducesToNever` has to compare: those of `T`, or the ones of them in `K`.
