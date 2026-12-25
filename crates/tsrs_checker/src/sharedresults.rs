@@ -500,7 +500,7 @@ impl Checker {
         {
             if let Some(t) = self.shared_results_build(desc) {
                 count(&IMPORTED);
-                self.check_later(declaration);
+                self.check_later(decl_file, declaration);
                 return SharedEnter::Imported(t);
             }
             count(&BUILD_FAILED);
@@ -542,7 +542,7 @@ impl Checker {
         {
             if let Some(t) = self.shared_results_build(desc) {
                 count(&FN_IMPORTED);
-                self.check_later(declaration);
+                self.check_later(decl_file, declaration);
                 return SharedEnter::Imported(t);
             }
             count(&BUILD_FAILED);

@@ -27,6 +27,7 @@
 //! return type of a function that has a loop.
 
 use crate::*;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 /// `TSRS_TYPE_ONLY=0` turns it off, for a comparison.
@@ -55,10 +56,9 @@ impl Checker {
         result
     }
 
-    /// Has the checker of its file evaluate `node` in full: a call whose arguments were left out, or a declaration whose type
-    /// came from another checker (sharedresults.rs).
-    pub(crate) fn check_later(&mut self, node: P<Node>) {
-        let file = ast::get_source_file_of_node(node).unwrap();
+    /// Has the checker of its `file` evaluate `node` in full: a call whose arguments were left out, or a declaration whose
+    /// type came from another checker (sharedresults.rs).
+    pub(crate) fn check_later(&mut self, file: P<SourceFile>, node: P<Node>) {
         if self.checking_file == Some(file) {
             self.postponed.push(node);
             return;
@@ -134,10 +134,11 @@ impl Checker {
             }
             _ => self.get_signature_of_type_arguments(node, candidates, type_arguments)?,
         };
-        if can_come_back(node) {
+        let file = ast::get_source_file_of_node(node)?;
+        if self.can_come_back(file, node) {
             return None;
         }
-        self.check_later(node);
+        self.check_later(file, node);
         Some(signature)
     }
 
@@ -220,58 +221,224 @@ impl Checker {
     }
 }
 
-/// Whether checking an argument of the call `node` can ask for the type of a declaration that the call is part of and
-/// whose type comes from its initializer or its body: the type is circular then. The argument names the declaration (the
-/// search is one of the text, so it finds a few names too many), or a variable that a loop around the call assigns, as in
-/// `while (x) { const next = f(x); x = next; }`. A function with a loop anywhere counts: when its variables are asked for
-/// matters too.
-///
-/// Also whether the call is one of the declaration itself, which is circular whatever the arguments are. Go can miss that
-/// because of them: in `function f(x: any) { switch (f(0)) { case 1: die() } switch (f(x)) { case 1: return 1 } }` the type
-/// of `x` depends on whether the first `switch` ends, and with that question answered nothing comes back to `f`.
-fn can_come_back(node: P<Node>) -> bool {
-    let Some(text) = get_searched_text(node) else {
-        return true;
-    };
-    if text.contains("\\u") {
-        return true; // A name can be written with escapes.
-    }
-    let mut inner = node;
-    while let Some(outer) = inner.parent() {
-        if outer.flags().intersects(NodeFlags::HasLoop) {
+impl Checker {
+    /// Whether checking an argument of the call `node` can ask for the type of a declaration that the call is part of and
+    /// whose type comes from its initializer or its body: the type is circular then. The argument names the declaration
+    /// (the search is one of the text, so it finds a few names too many), or a variable that a loop around the call
+    /// assigns, as in `while (x) { const next = f(x); x = next; }`. A function with a loop anywhere counts: when its
+    /// variables are asked for matters too. So does the default value of a parameter: the type of the parameter is asked
+    /// for with the signature of its function, also by what only refers to the function.
+    ///
+    /// Also whether the call is one of the declaration itself, which is circular whatever the arguments are. Go can miss
+    /// that because of them: in `function f(x: any) { switch (f(0)) { case 1: die() } switch (f(x)) { case 1: return 1 } }`
+    /// the type of `x` depends on whether the first `switch` ends, and with that question answered nothing comes back to
+    /// `f`.
+    fn can_come_back(&mut self, file: P<SourceFile>, node: P<Node>) -> bool {
+        let Some(text) = get_searched_text(file, node) else {
             return true;
-        }
-        let names = match outer.kind() {
-            Kind::SourceFile => return false,
-            Kind::VariableDeclaration
-            | Kind::Parameter
-            | Kind::FunctionDeclaration
-            | Kind::FunctionExpression
-            | Kind::ArrowFunction => {
-                outer.type_node().is_none() && names_binding(text, outer.name(), outer)
-            }
-            Kind::MethodDeclaration
-            | Kind::GetAccessor
-            | Kind::PropertyDeclaration
-            | Kind::PropertyAssignment => outer.type_node().is_none() && names_member(text, outer),
-            Kind::BinaryExpression => names_assigned_property(text, outer),
-            Kind::ExportAssignment => has_name(text, "default", |_| true),
-            Kind::HeritageClause => {
-                outer.parent().is_some_and(|class| names_binding(text, class.name(), class))
-            }
-            _ => false,
         };
-        if names {
-            return true;
+        if text.contains("\\u") {
+            return true; // A name can be written with escapes.
         }
-        inner = outer;
+        let call = SearchedCall {
+            text,
+            imports: self.get_import_names(file),
+            has_import_type_or_call: has_name_followed_by(text, "import", |after| {
+                after.trim_start().starts_with('(')
+            }),
+        };
+        let mut has_untyped_declaration = false;
+        let mut inner = node;
+        while let Some(outer) = inner.parent() {
+            if outer.flags().intersects(NodeFlags::HasLoop) {
+                return true;
+            }
+            let names = match outer.kind() {
+                Kind::SourceFile => {
+                    return has_untyped_declaration
+                        && call.imports.own.iter().any(|name| has_name(text, name, |_| true));
+                }
+                Kind::Parameter => true,
+                Kind::VariableDeclaration
+                | Kind::FunctionDeclaration
+                | Kind::FunctionExpression
+                | Kind::ArrowFunction
+                    if outer.type_node().is_none() =>
+                {
+                    has_untyped_declaration = true;
+                    call.names_binding(outer.name(), outer)
+                }
+                Kind::MethodDeclaration
+                | Kind::GetAccessor
+                | Kind::PropertyDeclaration
+                | Kind::PropertyAssignment
+                    if outer.type_node().is_none() =>
+                {
+                    has_untyped_declaration = true;
+                    names_member(text, outer)
+                }
+                Kind::BinaryExpression => names_assigned_property(text, outer),
+                Kind::ExportAssignment => {
+                    has_untyped_declaration = true;
+                    has_name(text, "default", |_| true)
+                }
+                Kind::HeritageClause => {
+                    outer.parent().is_some_and(|class| call.names_binding(class.name(), class))
+                }
+                _ => false,
+            };
+            if names {
+                return true;
+            }
+            inner = outer;
+        }
+        false
     }
-    false
+
+    /// The table of `file`, made for the first call in it that is looked at.
+    fn get_import_names(&mut self, file: P<SourceFile>) -> Rc<ImportNames> {
+        if let Some(names) = self.import_names.get(&file) {
+            return Rc::clone(names);
+        }
+        let mut names = ImportNames::default();
+        for &specifier in file.imports() {
+            let Some(parent) = specifier.parent() else {
+                continue;
+            };
+            let mut locals = Vec::new();
+            if ast::is_import_declaration(parent) {
+                let Some(clause) = parent.import_clause() else {
+                    continue;
+                };
+                locals.extend(clause.name());
+                if let Some(bindings) = clause.as_import_clause().named_bindings {
+                    if ast::is_namespace_import(bindings) {
+                        locals.extend(bindings.name());
+                    } else {
+                        for element in bindings.elements() {
+                            locals.extend(element.name());
+                            names.add_other_name(element.property_name(), element.name());
+                        }
+                    }
+                }
+            } else if let Some(import) =
+                parent.parent().filter(|&n| ast::is_import_equals_declaration(n))
+            {
+                locals.extend(import.name());
+            }
+            if self.is_specifier_of_own_file(file, specifier) {
+                names.own.extend(locals.iter().map(|name| name.text()));
+            }
+            names.locals.extend(locals.iter().map(|name| name.text()));
+        }
+        names.add_aliases(file.statements.nodes());
+        let names = Rc::new(names);
+        self.import_names.insert(file, Rc::clone(&names));
+        names
+    }
+
+    fn is_specifier_of_own_file(&self, file: P<SourceFile>, specifier: P<Node>) -> bool {
+        let mode = self.program.get_mode_for_usage_location(file, specifier);
+        self.program
+            .get_resolved_module(file, specifier.text(), mode)
+            .filter(|module| module.is_resolved())
+            .and_then(|module| {
+                self.program.get_source_file_for_resolved_module(module.resolved_file_name)
+            })
+            == Some(file)
+    }
+}
+
+/// What the imports and import aliases of a file call things, for `can_come_back`.
+#[derive(Default)]
+pub struct ImportNames {
+    /// The names they declare. Each can be a namespace, also one that another module exports.
+    locals: FxHashSet<&'static str>,
+    /// Those of imports from the file itself.
+    own: Vec<&'static str>,
+    /// The names of `{ name as other }` and `import other = A.name` by `name`.
+    others: FxHashMap<&'static str, Vec<&'static str>>,
+}
+
+impl ImportNames {
+    fn add_other_name(&mut self, name: Option<P<Node>>, other: Option<P<Node>>) {
+        if let (Some(name), Some(other)) = (name, other) {
+            self.others.entry(name.text()).or_default().push(other.text());
+        }
+    }
+
+    /// The aliases `import A = B.C` in `statements` and in the namespaces among them.
+    fn add_aliases(&mut self, statements: &[P<Node>]) {
+        for &statement in statements {
+            if ast::is_import_equals_declaration(statement) {
+                let target = statement.as_import_equals_declaration().module_reference;
+                let target = if ast::is_qualified_name(target) {
+                    target.as_qualified_name().right
+                } else {
+                    target
+                };
+                if ast::is_identifier(target) {
+                    self.locals.extend(statement.name().map(|name| name.text()));
+                    self.add_other_name(Some(target), statement.name());
+                }
+            } else if ast::is_module_declaration(statement)
+                && let Some(body) = statement.body()
+            {
+                if ast::is_module_block(body) {
+                    self.add_aliases(body.statements());
+                } else {
+                    self.add_aliases(&[body]);
+                }
+            }
+        }
+    }
+}
+
+/// A call whose text is searched for the names of the declarations around it.
+struct SearchedCall {
+    text: &'static str,
+    imports: Rc<ImportNames>,
+    /// The text has `import(...)`, a call or a type.
+    has_import_type_or_call: bool,
+}
+
+impl SearchedCall {
+    /// Whether the text has one of the names that `name`, an identifier or a binding pattern of `declaration`, declares,
+    /// other than as the name of a property (`x.name`), or a name that an import or an alias of the same file gives it.
+    fn names_binding(&self, name: Option<P<Node>>, declaration: P<Node>) -> bool {
+        let Some(name) = name else {
+            return false;
+        };
+        if ast::is_binding_pattern(name) {
+            let elements = name.elements();
+            return elements.iter().any(|element| self.names_binding(element.name(), declaration));
+        }
+        if !ast::is_identifier(name) {
+            return false;
+        }
+        let others = self.imports.others.get(name.text()).map_or(&[][..], Vec::as_slice);
+        others.iter().any(|other| has_name(self.text, other, |_| true))
+            || has_name(self.text, name.text(), |before| {
+                self.has_import_type_or_call
+                    || get_object_before(before)
+                        .is_none_or(|object| self.is_namespace(object, declaration))
+            })
+    }
+
+    /// Whether the declarations around `node` can be properties of `object`: a namespace that `node` is in, an imported
+    /// name, which can be the namespace of a module, or the global object.
+    fn is_namespace(&self, object: &str, node: P<Node>) -> bool {
+        self.imports.locals.contains(object)
+            || matches!(object, "globalThis" | "window" | "self")
+            || std::iter::successors(node.parent(), |n| n.parent()).any(|n| {
+                ast::is_module_declaration(n) && n.name().is_some_and(|name| name.text() == object)
+            })
+    }
 }
 
 /// The text of the call `node` from the names at the end of its callee on: of `f(1).a.b(x)` it is `a.b(x`. A call in the
 /// callee is looked at on its own.
-fn get_searched_text(node: P<Node>) -> Option<&'static str> {
+fn get_searched_text(file: P<SourceFile>, node: P<Node>) -> Option<&'static str> {
     let mut first = node.expression()?;
     while ast::is_property_access_expression(first) {
         let object = first.expression()?;
@@ -289,23 +456,7 @@ fn get_searched_text(node: P<Node>) -> Option<&'static str> {
     }
     let start = first.pos().source_offset()? as usize;
     let end = node.arguments().last()?.end().source_offset()? as usize;
-    ast::get_source_file_of_node(node)?.text().get(start..end)
-}
-
-/// Whether `text` has one of the names that `name`, an identifier or a binding pattern of `declaration`, declares, other
-/// than as the name of a property (`x.name`), or a name that an import of the same file gives it.
-fn names_binding(text: &str, name: Option<P<Node>>, declaration: P<Node>) -> bool {
-    let Some(name) = name else {
-        return false;
-    };
-    if ast::is_binding_pattern(name) {
-        let elements = name.elements();
-        return elements.iter().any(|element| names_binding(text, element.name(), declaration));
-    }
-    ast::is_identifier(name)
-        && (has_name(text, name.text(), |before| {
-            get_object_before(before).is_none_or(|object| is_namespace(object, declaration))
-        }) || is_imported_as_name_in(text, name.text(), declaration))
+    file.text().get(start..end)
 }
 
 /// The last name of `x` if `before` ends with `x.`, the start of a property access.
@@ -314,44 +465,15 @@ fn get_object_before(before: &str) -> Option<&str> {
     if object.ends_with("..") {
         return None; // a spread
     }
-    let object = object.trim_end_matches(|c: char| c.is_whitespace() || "?!)".contains(c));
-    object.rsplit(|c| !is_name_part(c)).next()
-}
-
-/// Whether the declarations around `node` can be properties of `object`: a namespace that `node` is in, or an imported
-/// module, which can be its own.
-fn is_namespace(object: &str, node: P<Node>) -> bool {
-    let mut outer = node.parent();
-    while let Some(n) = outer {
-        if ast::is_module_declaration(n) && n.name().is_some_and(|name| name.text() == object) {
-            return true;
-        }
-        outer = n.parent();
+    let mut object = object;
+    loop {
+        object = object.trim_end_matches(|c: char| c.is_whitespace() || "?!)".contains(c));
+        let Some(comment) = object.strip_suffix("*/") else {
+            break;
+        };
+        object = &object[..comment.rfind("/*")?];
     }
-    object == "globalThis"
-        || imports_of(node).any(|bindings| {
-            ast::is_namespace_import(bindings)
-                && bindings.name().is_some_and(|name| name.text() == object)
-        })
-}
-
-/// Whether `text` has the name that `name` gets by an import `{ name as other }` in the file of `node`.
-fn is_imported_as_name_in(text: &str, name: &str, node: P<Node>) -> bool {
-    imports_of(node).filter(|&bindings| ast::is_named_imports(bindings)).any(|bindings| {
-        bindings.elements().iter().any(|specifier| {
-            specifier.property_name().is_some_and(|imported| imported.text() == name)
-                && specifier.name().is_some_and(|local| has_name(text, local.text(), |_| true))
-        })
-    })
-}
-
-/// The named bindings of the import declarations in the file of `node`.
-fn imports_of(node: P<Node>) -> impl Iterator<Item = P<Node>> {
-    let file = ast::get_source_file_of_node(node);
-    file.map_or(&[][..], |file| file.imports()).iter().filter_map(|specifier| {
-        let import = specifier.parent().filter(|&n| ast::is_import_declaration(n))?;
-        import.import_clause()?.as_import_clause().named_bindings
-    })
+    object.rsplit(|c| !is_name_part(c)).next()
 }
 
 /// Whether `text` can read the type of `member`: it has its name, or an object that can have it as a value.

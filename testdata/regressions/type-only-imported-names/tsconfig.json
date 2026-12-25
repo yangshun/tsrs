@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "lib": [
+      "es2022"
+    ]
+  },
+  "files": [
+    "parameters.ts",
+    "default.ts",
+    "renamed.ts",
+    "namespace.ts",
+    "script.ts"
+  ]
+}

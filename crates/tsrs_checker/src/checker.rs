@@ -1549,6 +1549,8 @@ pub struct Checker {
     pub(crate) resolution_start: usize,
     /// tsrs-only: entries of `type_resolutions` that nothing will take off again (the type of `module.exports`).
     pub(crate) abandoned_type_resolutions: usize,
+    /// What the imports of the files with calls whose arguments were looked at call things (typeonly.rs).
+    pub(crate) import_names: FxHashMap<P<SourceFile>, std::rc::Rc<crate::typeonly::ImportNames>>,
     pub(crate) variance_stack: Vec<VarianceStackEntry>,
     pub(crate) call_resolution_stack: Vec<P<Node>>,
     /// tsrs-only: whether this checker may leave out arguments (typeonly.rs), whether it does so now, and what is
@@ -2082,6 +2084,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         base_types_constraint_log: Vec::new(),
         resolution_start: 0,
         abandoned_type_resolutions: 0,
+        import_names: FxHashMap::default(),
         variance_stack: Vec::new(),
         call_resolution_stack: Vec::new(),
         leaves_out_arguments: crate::typeonly::leaves_out_arguments(program),
@@ -2677,6 +2680,7 @@ impl Checker {
             base_types_constraint_log: Vec::new(),
             resolution_start: base.resolution_start,
             abandoned_type_resolutions: base.abandoned_type_resolutions,
+            import_names: FxHashMap::default(),
             variance_stack: Vec::new(),
             call_resolution_stack: Vec::new(),
             leaves_out_arguments: base.leaves_out_arguments,

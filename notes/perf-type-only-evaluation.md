@@ -105,6 +105,19 @@ declarations of `testdata/regressions/type-only-own-names` without a word: `this
 takes every place where the name of a class member is a word of its own, `this` and the class as values, and for variables
 and functions also `x.name` where `x` is a namespace around the declaration or an imported one.
 
+A second review found 18 more circular declarations that `--fast` accepted
+(`testdata/regressions/type-only-imported-names`). An import from the file itself counts wherever one of its names is,
+whatever the name is, and any imported name `x` can be the namespace in `x.name`. After `import(...)`, a call or a type,
+every `.name` counts. The aliases `import A = N` and the properties of `globalThis`, `window` and `self` are looked at
+too. What imports call things is in a table for each file (`ImportNames`): going through the imports for each call made
+a file with 6,000 renamed imports take 0.77 s instead of 0.63 (0.58 now). Still not found: a name that another module
+gives the declaration, `import { y } from "./barrel"` with `export { x as y } from "./module"` there.
+
+In the default value of a parameter no argument is left out. The type of the parameter is asked for with the signature of
+its function, whether that has a return type or not, by a call of the function and by whatever compares its type. That
+had both faults: a circle that was not found, and in `export const f = (a = [text(alias), alias]) => 0; export const alias =
+f;` one that tsgo does not report.
+
 JavaScript files are excluded: the properties of an object there can come from assignments anywhere in the file, which makes
 cycles through arguments common.
 

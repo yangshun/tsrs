@@ -1,0 +1,17 @@
+default.ts(3,1): error TS7022: 'default' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(4,14): error TS7022: 'renamed' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(6,14): error TS7022: 'spread' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(7,14): error TS7022: 'comment' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(8,14): error TS7022: 'barrel' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(9,14): error TS7022: 'importType' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(10,14): error TS7022: 'importCall' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(11,28): error TS7022: 'v' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+namespace.ts(11,60): error TS7022: 'w' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+parameters.ts(3,27): error TS7022: 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+parameters.ts(4,24): error TS7022: 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+parameters.ts(5,40): error TS7022: 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+parameters.ts(6,46): error TS7022: 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+parameters.ts(7,25): error TS7022: 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+renamed.ts(3,14): error TS7022: 'x' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+renamed.ts(4,10): error TS2303: Circular definition of import alias 'y'.
+script.ts(3,5): error TS7022: 'global' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
