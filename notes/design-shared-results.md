@@ -65,6 +65,9 @@ open flow frames. The prototype wraps the computation in a transparent flow fram
 | a `flowTypeCache` read | flow memo | `FLAG_TYPE_CACHE` from the frame | unclean |
 | a circular or in-progress type resolution | `pushTypeResolution` | `resolution_cycles` counter | unclean |
 | a diagnostic, or TS2590 | `add_diagnostic`, the too-complex report | counters | unclean (the importer would not report it) |
+| a circular declaration found earlier, or a limit reached (TS2589, TS2590, TS2859 and the like) | `popTypeResolution`, `add_diagnostic` | `Track::spoiled` | this checker publishes nothing more: its caches can have an `any` or a type cut short that passes the tests above |
+| a provisional answer of something in progress around the computation: an intersection tested for `never`, members or base types, enum values, a variance, an awaited type, a type predicate, a computed property name, the parent of a destructured variable | `has_provisional_state` | a taint of the flow memo, or the event bit `HALF_BUILT_TABLE` for a member table that still lacks its computed names | unclean if the work began before the computation. An importer needs no rule: a checker that began with the declaration and came back to it through the same table found a circle and published nothing (testdata/shared-results-unfinished) |
+| a cached type replaced during the computation | `note_replaced` | `members_reset_epoch` | unclean |
 | an emptiness answer for an object type whose members were not resolved yet | `isEmptyAnonymousObjectType` | event bit | accepted; shadow mode checks it |
 
 The flow memo itself is stricter: it treats any re-entry and any loop read as tainting, including those that began

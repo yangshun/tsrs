@@ -192,6 +192,9 @@ pub struct FlowMemo {
     unfinished_expressions: FxHashSet<P<Node>>,
     /// Active IIFE parameter-typing calls that temporarily set `resolved_signature` to `any_signature`.
     pub(crate) untyped_iife_parameters: u32,
+    /// Computed property names whose type is being computed (`check_computed_property_name` answers with a placeholder)
+    /// and destructured declarations whose parent type is (their variables are not narrowed meanwhile).
+    pub(crate) open_names_and_patterns: u32,
     /// Signatures currently having their bodies inspected for a type predicate (temporarily marked as having none).
     pub(crate) open_type_predicates: Vec<P<Signature>>,
     /// The union properties whose `IsDiscriminant` flag is being computed (`is_discriminant_union_property`): until it is
@@ -226,6 +229,7 @@ impl FlowMemo {
             open_expressions: Vec::new(),
             unfinished_expressions: FxHashSet::default(),
             untyped_iife_parameters: 0,
+            open_names_and_patterns: 0,
             open_type_predicates: Vec::new(),
             open_discriminants: Vec::new(),
             last_reachable_by_chance: false,

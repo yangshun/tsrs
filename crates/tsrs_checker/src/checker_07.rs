@@ -1670,6 +1670,7 @@ impl Checker {
                             self.flow_memo.taint(0);
                         } else {
                             links.flags.set(links.flags.get() | NodeCheckFlags::InCheckIdentifier);
+                            self.flow_memo.open_names_and_patterns += 1;
                             let parent_type =
                                 self.get_type_for_binding_element_parent(parent, CheckMode::Normal);
                             let mut parent_type_constraint: Option<P<Type>> = None;
@@ -1679,6 +1680,7 @@ impl Checker {
                                 });
                             }
                             // Guard parent-type resolution only; flow analysis should allow re-entrant narrowing
+                            self.flow_memo.open_names_and_patterns -= 1;
                             links.flags.set(links.flags.get() & !NodeCheckFlags::InCheckIdentifier);
                             if let Some(parent_type_constraint) = parent_type_constraint
                                 && parent_type_constraint.flags().intersects(TypeFlags::Union)

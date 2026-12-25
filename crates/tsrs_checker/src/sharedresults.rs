@@ -99,7 +99,9 @@ impl Drop for Guard {
 /// off. `events`, `reentry_min` and `loop_serial` are written at the flow memo's taint sites in every mode.
 pub struct Track {
     /// Which flow memo taint sources fired (bits below).
-    pub(crate) events: u8,
+    pub(crate) events: u16,
+    /// The symbols whose members with computed names are being bound: their tables lack those members.
+    pub(crate) open_member_tables: Vec<P<Symbol>>,
     /// The call nodes whose signatures are being resolved, innermost last (sharing on or in shadow mode).
     pub(crate) resolving_calls: Vec<P<Node>>,
     /// The lowest `resolving_calls` index re-entered (`usize::MAX`: none).
@@ -122,6 +124,7 @@ impl Track {
     fn boxed(guard: Option<Guard>) -> Box<Self> {
         Box::new(Self {
             events: 0,
+            open_member_tables: Vec::new(),
             resolving_calls: Vec::new(),
             reentry_min: usize::MAX,
             loop_serial: u32::MAX,
@@ -258,12 +261,14 @@ impl Store {
 
 /// `Track::events` bits, one per flow memo taint source: 1 and 2 a re-entered call resolution, 4 an emptiness
 /// answer read before the type's members were resolved, 8 the flow depth limit, 16 a reduce label, 32 the inlining
-/// level, 64 a flow loop's in-process types, 128 a resolution cycle.
-const HISTORY_FLOW_DEPTH: u8 = 8;
+/// level, 64 a flow loop's in-process types, 128 a resolution cycle, 256 a member table read before the members with
+/// computed names are in it.
+const HISTORY_FLOW_DEPTH: u16 = 8;
+pub const HALF_BUILT_TABLE: u16 = 256;
 /// Too deep or too many instantiations (TS2589, TS5114, TS5115), too complex or too deep a comparison (TS2859, TS2321), too
 /// large a union (TS2590) or too deep a flow analysis (TS2563): which computation reports it depends on what was cached.
 const LIMIT_ERRORS: [i32; 7] = [2321, 2563, 2589, 2590, 2859, 5114, 5115];
-const HISTORY_FLOW_LIMITS: u8 = 8 | 32;
+const HISTORY_FLOW_LIMITS: u16 = 8 | 32;
 
 static IMPORTED: AtomicU64 = AtomicU64::new(0);
 static FN_IMPORTED: AtomicU64 = AtomicU64::new(0);
@@ -303,13 +308,15 @@ pub struct Pending {
     key: (usize, usize),
     found: Option<Entry>,
     before: Effects,
-    events_before: u8,
+    events_before: u16,
     reentry_before: usize,
     loop_before: u32,
     calls_before: usize,
     inline_before: u32,
     serial_before: u32,
     frame: crate::flowmemo::FlowFrame,
+    epoch_before: u32,
+    unfinished_before: bool,
 }
 
 /// What a computation must leave unchanged to be published (module docs).
@@ -447,7 +454,24 @@ impl Checker {
             inline_before,
             serial_before,
             frame,
+            epoch_before: self.members_reset_epoch,
+            unfinished_before: self.has_provisional_state(),
         }))
+    }
+
+    /// Whether something that is asked for while it is computed, and then gives a provisional answer, is being computed.
+    /// Such an answer taints the flow memo's frames with 0: it does not say when that computation began. Calls, flow loops
+    /// and declarations are not looked at here, since they do.
+    fn has_provisional_state(&self) -> bool {
+        self.early_marked != 0
+            || self.has_unfinished_members()
+            || !self.variance_stack.is_empty()
+            || !self.awaited_type_stack.is_empty()
+            || !self.simplifying_indexed_accesses.is_empty()
+            || !self.flow_memo.open_type_predicates.is_empty()
+            || !self.flow_memo.open_discriminants.is_empty()
+            || self.flow_memo.untyped_iife_parameters != 0
+            || self.flow_memo.open_names_and_patterns != 0
     }
 
     /// Before `getTypeOfVariableOrParameterOrProperty`'s worker computes the type of `symbol`: the type from the store
@@ -557,9 +581,11 @@ impl Checker {
             inline_before,
             serial_before,
             frame,
+            epoch_before,
+            unfinished_before,
         } = pending;
         // Transparent: what the computation did reaches the enclosing frames as if this frame had not been begun.
-        let (_transient, _height, flags) = self.flow_memo.end_transparent(frame);
+        let (taint, _height, flags) = self.flow_memo.end_transparent(frame);
         let after = self.shared_results_effects();
         let track = &mut *self.shared_track;
         let events = track.events;
@@ -588,6 +614,10 @@ impl Checker {
             Some("not clean: circularity")
         } else if after.too_complex != before.too_complex {
             Some("not clean: TS2590")
+        } else if self.members_reset_epoch != epoch_before {
+            Some("not clean: a cached type was replaced")
+        } else if unfinished_before && (!taint.is_pure() || events & HALF_BUILT_TABLE != 0) {
+            Some("not clean: read something unfinished")
         } else {
             None
         };

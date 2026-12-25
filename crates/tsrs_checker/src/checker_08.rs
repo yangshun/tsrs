@@ -1885,6 +1885,7 @@ impl Checker {
         let kind = resolution_kind as usize;
         if links[kind].get().is_none() {
             self.member_tables_resolving += 1;
+            self.shared_track.open_member_tables.push(symbol);
             let is_static = resolution_kind == MembersOrExportsResolutionKind::ResolvedExports;
             let mut early_symbols = symbol.exports();
             if !is_static {
@@ -1924,7 +1925,12 @@ impl Checker {
             }
             let combined = self.combine_symbol_tables(early_symbols, late_symbols);
             links[kind].set(combined);
+            self.shared_track.open_member_tables.pop();
             self.member_tables_resolving -= 1;
+        } else if self.member_tables_resolving != 0
+            && self.shared_track.open_member_tables.contains(&symbol)
+        {
+            self.shared_track.events |= crate::sharedresults::HALF_BUILT_TABLE;
         }
         links[kind].get()
     }

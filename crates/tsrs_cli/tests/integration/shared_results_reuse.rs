@@ -74,3 +74,22 @@ fn imported_results_print_the_same_diagnostics() {
 fn shadow_mode_rebuilds_the_computed_types() {
     assert_reused(Some("shadow"), "shadow checks equal");
 }
+
+/// A constant is a property name of the interface whose keys its type asks for. While Go completes the members of that
+/// interface, the constant's type has the keys found so far. A checker that computes it then must not hand it to the
+/// others. From 8 checkers on the output varies without shared results too, so the case is not in testdata/regressions.
+#[test]
+fn a_type_made_of_half_known_members_is_not_shared() {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/shared-results-unfinished");
+    let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
+    for checkers in ["2", "4"] {
+        for _ in 0..3 {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_tsrs"));
+            cmd.current_dir(&dir).args(["-p", ".", "--pretty", "false", "--fast"]);
+            cmd.args(["--checkers", checkers]).env_remove("TSRS_SHARED_RESULTS");
+            let output = String::from_utf8_lossy(&cmd.output().unwrap().stdout).into_owned();
+            assert_eq!(output.trim_end(), expected.trim_end(), "--checkers {checkers}");
+        }
+    }
+}

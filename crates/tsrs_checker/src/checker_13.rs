@@ -2415,7 +2415,9 @@ impl Checker {
                 links.resolved_type.set(Some(self.error_type));
                 return links.resolved_type.get().unwrap();
             }
+            self.flow_memo.open_names_and_patterns += 1;
             let t = self.check_expression(node.expression().unwrap());
+            self.flow_memo.open_names_and_patterns -= 1;
             let t = self.get_regular_type_of_literal_type(t);
             links.resolved_type.set(Some(t));
             // This will allow types number, string, symbol or any. It will also allow enums, the unknown
