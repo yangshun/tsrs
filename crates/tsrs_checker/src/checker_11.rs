@@ -648,6 +648,12 @@ pub struct NameCounts {
 /// Fewer names are counted by `count_lists`, which has less to set up than `count_shared_names`.
 const MANY_NAMES: usize = 64;
 
+/// From this many names on, the first ones are tested before all are counted (`first_shared_names_reduce_to_never`).
+const VERY_MANY_NAMES: usize = 2048;
+
+/// Up to this many names are looked up in the longest list's type (`look_up_shared_names`).
+const FEW_NAMES: usize = 32;
+
 impl NameCounts {
     /// `count_lists` for a caller that only looks at the names that occur more than once: `entries` gets those, in
     /// first-occurrence order. The names of the longest list are only looked up among the others'.
@@ -701,6 +707,36 @@ impl NameCounts {
         self.entries.extend(kept);
         places.clear();
         self.order = places;
+    }
+
+    /// `count_shared_names` when list `longest`, of the properties of object type `t`, is much longer than the others
+    /// together: their few names are looked up in `t`'s members, and the long list is not read.
+    fn look_up_shared_names(&mut self, longest: usize, t: P<Type>) {
+        self.entries.clear();
+        let mut shared: SmallVec<[(usize, usize, &'static str); 8]> = SmallVec::new();
+        for (l, list) in self.lists.iter().enumerate().filter(|&(l, _)| l != longest) {
+            for (p, prop) in list.iter().enumerate() {
+                let name = prop.name();
+                let place = if let Some(symbol) = listed_member(t, HashedName::new(name))
+                    && let Some(place) = self.lists[longest].iter().position(|&s| s == symbol)
+                {
+                    (longest, place).min((l, p))
+                } else if let Some(first) = (0..l).filter(|&i| i != longest).find_map(|i| {
+                    self.lists[i].iter().position(|s| s.name() == name).map(|p| (i, p))
+                }) {
+                    first
+                } else {
+                    continue;
+                };
+                shared.push((place.0, place.1, name));
+            }
+        }
+        shared.sort_unstable();
+        for (.., name) in shared {
+            if !self.entries.iter().any(|entry| entry.0 == name) {
+                self.entries.push((name, 0, 2));
+            }
+        }
     }
 
     /// The entry of `name`, or the table slot to put it in.
@@ -1132,8 +1168,25 @@ impl Checker {
             self.name_counts_pool.push(counts);
             return false;
         }
+        if skipped.is_none()
+            && total > VERY_MANY_NAMES
+            && self.first_shared_names_reduce_to_never(t, &counts.lists)
+        {
+            self.name_counts_pool.push(counts);
+            return true;
+        }
         if skipped.is_none() && total > MANY_NAMES {
-            counts.count_shared_names(total);
+            let longest = (0..types.len()).max_by_key(|&i| counts.lists[i].len()).unwrap_or(0);
+            let others = total - counts.lists[longest].len();
+            let table = self.get_reduced_apparent_type(types[longest]);
+            if others <= FEW_NAMES
+                && others * 4 <= counts.lists[longest].len()
+                && lists_its_members(table)
+            {
+                counts.look_up_shared_names(longest, table);
+            } else {
+                counts.count_shared_names(total);
+            }
         } else {
             counts.count_lists(total);
         }
@@ -1165,6 +1218,38 @@ impl Checker {
         }
         self.name_counts_pool.push(counts);
         result
+    }
+
+    /// Tests the first few names of the first constituent as `some_property_reduces_to_never` does, before all names are
+    /// counted: an intersection of hundreds of types is nearly always `never` because of one of these (all the elements
+    /// of the DOM have a `tagName`, for example). A name that does not reduce is tested again later, which finds what
+    /// this test has computed.
+    #[inline(never)]
+    fn first_shared_names_reduce_to_never(
+        &mut self,
+        t: P<Type>,
+        lists: &[&'static [P<Symbol>]],
+    ) -> bool {
+        let mut constituents: Vec<(P<Type>, &'static [P<Symbol>])> =
+            Vec::with_capacity(lists.len());
+        for (&constituent, &list) in t.types().iter().zip(lists) {
+            if !list.is_empty() {
+                let constituent = self.get_reduced_apparent_type(constituent);
+                if !lists_its_members(constituent) {
+                    return false;
+                }
+                constituents.push((constituent, list));
+            }
+        }
+        let Some((&(_, first), rest)) = constituents.split_first() else {
+            return false;
+        };
+        first.iter().take(8).any(|prop| {
+            let key = HashedName::new(prop.name());
+            rest.iter().any(|&(constituent, list)| {
+                listed_member(constituent, key).is_some_and(|symbol| list.contains(&symbol))
+            }) && self.intersection_property_reduces_to_never(t, prop.name())
+        })
     }
 
     /// Whether the property `name` of intersection `t` is a never-reduced property (`is_never_reduced_property`).

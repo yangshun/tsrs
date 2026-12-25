@@ -117,3 +117,45 @@ Instructions with one checker, all parts against the base, with that rule and wi
 Default checkers (medians of 5 runs, 3 for sentry), against the base, with -> without the rule: sentry wall +10.8% -> -1.2%,
 cal-diy wall -3.4% -> -4.8%, mui-docs wall -16.0% -> -13.8% and peak RSS -12.2% -> -9.3%. The other measurements in this note
 were made with the rule.
+
+## Part 3: counting names without reading the long list
+
+Counting was still 14% of the variance measurements of mui-docs with four checkers. The lists are lopsided: in the pairs
+met for the first time the shorter list has 4 to 15 names on average, the longest one of the intersection about 300.
+
+1. `look_up_shared_names`: when the other lists have at most 32 names and at most a quarter of the longest one's, these
+   names are looked up in the member table of the longest list's type, and the long list is not read.
+2. `first_shared_names_reduce_to_never`: mui-docs reduces 82 intersections of 187 to 398 types, 47,000 names each, that
+   are `never` because of one of the first names (a union turned into an intersection). From 2,048 names on, the first
+   eight names of the first list are tested before anything is counted, in the order the count would give.
+
+A temporary shadow build with the thresholds lowered to 1 compared the shared names and their order with the full count on
+the whole suite and the four projects, in default and fast mode, without a difference.
+
+All three parts against the base (medians of 5 runs; 7 for mui-docs and supabase-studio in default mode):
+
+| project | instructions | wall / peak RSS, 1 checker | wall / CPU / peak RSS, default | wall / CPU / peak RSS, `--fast` |
+| --- | ---: | ---: | ---: | ---: |
+| mui-docs | -13.34% (part 3: -2.7%) | -9.7% / -9.7% | -15.7% / -15.3% / -11.9% | -15.9% / -16.6% / -12.9% |
+| supabase-studio | -1.07% (-0.25%) | -0.6% / -0.8% | -1.2% / -1.4% / -1.8% | -2.9% / -2.3% / -2.0% |
+| t3code-server | -0.63% (-0.25%) | -0.7% / -0.5% | +0.2% / -0.3% / 0.0% | noisy |
+| webpack | -0.01% (-0.10%) | -0.9% / +0.4% | -1.5% / -0.9% / 0.0% | noisy |
+
+In that `--fast` session the base itself ran 10% to 29% slower on the last two projects than in the one before.
+
+Rejected here:
+
+- Keeping, for each long list of properties, the places of its required ones (so that `getUnmatchedProperty` skips the
+  optional ones without reading them: 19M reads on supabase-studio, 13M on mui-docs) and the hashes of its names (for the
+  count). Lists repeat 20 times on average on mui-docs. Instructions mui-docs +0.79%, supabase-studio -0.26%,
+  t3code-server +0.13%, webpack +0.17%; wall with one checker 0.0% on mui-docs and +1.1% on supabase-studio. The map from
+  lists to facts costs what the skipped reads save. The two were not measured apart.
+- Answering one relation from another: a pair found related by a stricter relation is related by a looser one, and the other
+  way round for a failure. Milliseconds of outermost structural comparisons on t3code-server / supabase-studio /
+  opencode-core / mui-docs, one checker: 1,869 / 2,179 / 2,281 / 3,613 in all, 4 / 6 / 4 / 10 of them for a pair that a
+  stricter relation had already related, 5 / 1 / 5 / 1 for one that a looser relation had already refused. At most 0.5%,
+  before up to four more cache lookups for each miss, and some of these comparisons create types.
+- Comparisons repeated to report an error (69 / 11 / 17 / 78 ms) produce its text.
+- Not built: passing the relation-cache miss of `isTypeRelatedTo` on to `recursiveTypeRelatedTo`, which looks the same
+  key up again (196k to 640k times). The second lookup finds its cache lines loaded; at about 40 instructions each that
+  is 0.06% (an estimate).

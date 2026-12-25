@@ -2364,6 +2364,23 @@ pub(crate) fn peek_member_hashed(
     lazy.slots.get().and_then(|slots| slots[index].get()).map(Some)
 }
 
+/// Whether `t` is an object type whose `get_layout_properties_of_type` are symbols of a member table (`listed_member`).
+pub(crate) fn lists_its_members(t: P<Type>) -> bool {
+    t.flags().intersects(TypeFlags::Object)
+        && t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+        && (get_lazy_state(t).is_some() || t.as_structured_type().members().is_some())
+}
+
+/// The symbol that object type `t` lists for member `key` in `get_layout_properties_of_type`, without instantiating the
+/// member: the uninstantiated one of a shared layout. It can be one that is not listed (not a value).
+pub(crate) fn listed_member(t: P<Type>, key: ast::HashedName<'_>) -> Option<P<Symbol>> {
+    if let Some(lazy) = get_lazy_state(t) {
+        let members = &lazy.layout.members;
+        return members.index_of_hashed(key).map(|i| members.symbol_at(i));
+    }
+    t.as_structured_type().members()?.lookup_hashed(key)
+}
+
 /// Whether resolved object type `t` has no member named `key`, without instantiating one.
 pub(crate) fn lacks_member(t: P<Type>, key: ast::HashedName<'_>) -> bool {
     if let Some(members) = t.as_structured_type().members() {
