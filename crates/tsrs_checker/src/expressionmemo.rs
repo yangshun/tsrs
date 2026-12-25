@@ -79,6 +79,7 @@ impl Checker {
     pub(crate) fn forget_kept_types(&mut self) {
         self.expression_memo.forget();
         self.settled_contextual_types.clear();
+        self.contextual_property_types.clear();
     }
 
     /// `check` (the type of `node`, an identifier or a property access), or the type kept from its last evaluation.

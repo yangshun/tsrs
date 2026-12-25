@@ -818,6 +818,37 @@ impl Checker {
             }
             return self.get_type_of_property_of_contextual_type_worker(t, name, name_type);
         }
+        if name_type.is_some() {
+            return self.get_type_of_property_of_contextual_union(t, name, name_type);
+        }
+        // tsrs: an object literal asks about each property several times, in every pass and for every literal of the
+        // same contextual type, and a union asks all its constituents. The answer is kept by the rule of
+        // contextualmemo.rs: getting it had no effect and spanned no reset (`members_reset_epoch`), so asking again would
+        // do nothing. It does not depend on where the literal is.
+        let key = (t, HashedName::new(name).hash());
+        let epoch = self.members_reset_epoch;
+        if let Some(&(kept_name, kept_epoch, kept)) = self.contextual_property_types.get(&key)
+            && kept_epoch == epoch
+            && kept_name == name
+            && let Some(result) = self.use_kept(kept)
+        {
+            return result;
+        }
+        let (result, kept) = self
+            .compute_repeatable(|c| c.get_type_of_property_of_contextual_union(t, name, name_type));
+        if let Some(kept) = kept {
+            self.contextual_property_types.insert(key, (alloc_str(name), epoch, kept));
+        }
+        result
+    }
+
+    /// `get_type_of_property_of_contextual_type_ex` of a union, computed.
+    fn get_type_of_property_of_contextual_union(
+        &mut self,
+        t: P<Type>,
+        name: &str,
+        name_type: Option<P<Type>>,
+    ) -> Option<P<Type>> {
         if let Some(result) = self.contextual_property_type_of_large_union(t, name, name_type) {
             return result;
         }

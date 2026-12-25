@@ -1579,6 +1579,12 @@ pub struct Checker {
     pub(crate) contextual_infos: Vec<ContextualInfo>,
     /// tsrs-only: parallel to `contextual_infos`.
     pub(crate) contextual_memos: Vec<ContextualMemo>,
+    /// tsrs-only: per (contextual union, name hash), the name (a checker-owned copy), the `members_reset_epoch` and what
+    /// `get_type_of_property_of_contextual_type` returns (`checker_15.rs`).
+    pub(crate) contextual_property_types: FxHashMap<
+        (P<Type>, u32),
+        (&'static str, u32, crate::contextualmemo::Kept<Option<P<Type>>>),
+    >,
     /// tsrs-only: types of identifiers and property accesses (expressionmemo.rs).
     pub(crate) expression_memo: crate::expressionmemo::ExpressionMemo,
     /// tsrs-only: contextual types asked for with an empty contextual type stack (contextualmemo.rs).
@@ -2102,6 +2108,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         renamed_binding_elements_in_types: Vec::new(),
         contextual_infos: Vec::new(),
         contextual_memos: Vec::new(),
+        contextual_property_types: FxHashMap::default(),
         expression_memo: crate::expressionmemo::ExpressionMemo::default(),
         settled_contextual_types: Vec::new(),
         inference_context_infos: Vec::new(),
@@ -2694,6 +2701,7 @@ impl Checker {
             renamed_binding_elements_in_types: Vec::new(),
             contextual_infos: Vec::new(),
             contextual_memos: Vec::new(),
+            contextual_property_types: FxHashMap::default(),
             expression_memo: crate::expressionmemo::ExpressionMemo::default(),
             settled_contextual_types: Vec::new(),
             inference_context_infos: Vec::new(),

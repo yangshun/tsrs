@@ -1,0 +1,11 @@
+default.ts(9,10): error TS7023: 'initial' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+default.ts(10,13): error TS7022: 'size' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+default.ts(14,5): error TS7022: 'size' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+default.ts(16,55): error TS2322: Type 'string' is not assignable to type 'number'.
+default.ts(16,92): error TS2322: Type 'string' is not assignable to type 'number'.
+generic-class.ts(5,10): error TS7023: 'g' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+generic-class.ts(10,5): error TS7022: 'q' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+generic-class.ts(12,7): error TS2322: Type '"lit" | "other"' is not assignable to type 'never'.
+  Type '"lit"' is not assignable to type 'never'.
+method.ts(8,10): error TS7023: 'initial' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+method.ts(12,5): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.

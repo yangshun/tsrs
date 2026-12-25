@@ -97,7 +97,7 @@ impl Checker {
 
     /// Runs `compute`; also returns the answer to keep, if it may be kept.
     #[inline]
-    fn compute_repeatable<T: Copy>(
+    pub(crate) fn compute_repeatable<T: Copy>(
         &mut self,
         compute: impl FnOnce(&mut Self) -> T,
     ) -> (T, Option<Kept<T>>) {
@@ -123,7 +123,7 @@ impl Checker {
     /// the instantiation count too, or find that expression's type cached and leave the count alone: both are the same
     /// only at 0.
     #[inline]
-    fn use_kept<T: Copy>(&mut self, kept: Kept<T>) -> Option<T> {
+    pub(crate) fn use_kept<T: Copy>(&mut self, kept: Kept<T>) -> Option<T> {
         if kept.checked {
             if self.instantiation_count != 0 || !self.flow_types_repeat() {
                 return None;
