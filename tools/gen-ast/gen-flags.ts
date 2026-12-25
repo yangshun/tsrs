@@ -67,6 +67,11 @@ function convertExpr(expr: string, prefix: string): string {
     return e;
 }
 
+// Flags that tsrs adds, by the flag of the Go source that they follow.
+const TSRS_FLAGS: Record<string, string> = {
+    "NodeFlags.ReparserTransformedLiteral": "const HasLoop = 1 << 29; // tsrs-only: a function or a file with a loop in its own control flow (initialized by binding)",
+};
+
 function genFlags(file: string, typeName: string) {
     const src = fs.readFileSync(path.join(goDir, file + ".go"), "utf8");
     const typeM = new RegExp(`type ${typeName} (\\w+)`).exec(src)!;
@@ -85,6 +90,8 @@ function genFlags(file: string, typeName: string) {
         const m = new RegExp(`^${typeName.replace("Flags", "Flags")}(\\w+)(?:\\s+${typeName})?\\s*=\\s*(.*)$`).exec(code.trim());
         if (!m) throw new Error(`bad line in ${file}: ${line}`);
         out += `        const ${m[1]} = ${convertExpr(m[2], typeName)};${comment}\n`;
+        const added = TSRS_FLAGS[`${typeName}.${m[1]}`];
+        if (added) out += `        ${added}\n`;
     }
     out += "    }\n}\n";
     fs.writeFileSync(path.join(outDir, file + ".rs"), out.replace(/\n\n\n+/g, "\n\n").replace(/\{\n\n/g, "{\n").replace(/\n\n    \}/g, "\n    }"));
