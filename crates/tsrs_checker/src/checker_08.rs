@@ -2781,7 +2781,9 @@ impl Checker {
         }
         let mut symbol = symbol;
         let target_symbol = self.resolve_alias(symbol);
-        if target_symbol == self.unknown_symbol {
+        // The walk below looks for a deprecated link of the chain. It asks again for the target of each alias that
+        // `resolve_alias` just went through, which makes nothing new, so it is left out when nothing reads its suggestion.
+        if target_symbol == self.unknown_symbol || self.suggestions_unread {
             return target_symbol;
         }
         while symbol.flags().intersects(SymbolFlags::Alias) {
