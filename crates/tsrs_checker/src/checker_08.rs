@@ -3253,7 +3253,8 @@ impl Checker {
                     let span = self.census_begin(crate::workcensus::Cat::ExportAssign, || {
                         crate::workcensus::CKey::Node(declaration)
                     });
-                    let t = self.check_expression_cached(declaration.expression().unwrap());
+                    let expression = declaration.expression().unwrap();
+                    let t = self.for_type_only(|c| c.check_expression_cached(expression));
                     if let Some(timing) = self.census_end(span) {
                         let expr_kind =
                             ast::skip_parentheses(declaration.expression().unwrap()).kind() as u64;
@@ -3511,18 +3512,18 @@ impl Checker {
         let quick_used = quick.is_some() as u64;
         let t = match quick {
             Some(t) => t,
-            None => {
+            None => self.for_type_only(|c| {
                 if let Some(contextual_type) = contextual_type {
-                    self.check_expression_with_contextual_type(
+                    c.check_expression_with_contextual_type(
                         initializer,
                         contextual_type,
                         None, /*inferenceContext*/
                         check_mode,
                     )
                 } else {
-                    self.check_expression_cached_ex(initializer, check_mode)
+                    c.check_expression_cached_ex(initializer, check_mode)
                 }
-            }
+            }),
         };
         if let Some(timing) = self.census_end(census_span) {
             self.census.as_mut().unwrap().record(
@@ -3754,7 +3755,8 @@ impl Checker {
         {
             return self.error_type;
         }
-        let base_constructor_type = self.check_expression(base_type_node.expression().unwrap());
+        let base_expression = base_type_node.expression().unwrap();
+        let base_constructor_type = self.for_type_only(|c| c.check_expression(base_expression));
         if base_constructor_type.flags().intersects(TypeFlags::Object | TypeFlags::Intersection) {
             // Resolving the members of a class requires us to resolve the base class of that class.
             // We force resolution here such that we catch circularities now.

@@ -1321,6 +1321,15 @@ impl Checker {
         let Some(body) = fn_.body() else {
             return self.error_type;
         };
+        self.for_type_only(|c| c.get_return_type_from_body_worker(fn_, body, check_mode))
+    }
+
+    fn get_return_type_from_body_worker(
+        &mut self,
+        fn_: P<Node>,
+        body: P<Node>,
+        check_mode: CheckMode,
+    ) -> P<Type> {
         let function_flags = get_function_flags(Some(fn_));
         let is_async = function_flags.intersects(FunctionFlags::Async);
         let is_generator = function_flags.intersects(FunctionFlags::Generator);
@@ -1980,7 +1989,7 @@ impl Checker {
         expr: P<Node>,
     ) -> Option<P<TypePredicate>> {
         let expr = ast::skip_parentheses(expr);
-        let return_type = self.check_expression_cached(expr);
+        let return_type = self.for_type_only(|c| c.check_expression_cached(expr));
         if !return_type.flags().intersects(TypeFlags::Boolean) {
             return None;
         }

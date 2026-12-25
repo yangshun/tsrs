@@ -147,6 +147,7 @@ mod inferrepeat;
 pub(crate) use inferrepeat::*;
 mod relater_2;
 mod sharedresults;
+mod typeonly;
 mod unioncache;
 mod uniontrace;
 pub(crate) use flow::*;

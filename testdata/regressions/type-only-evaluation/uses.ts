@@ -1,0 +1,24 @@
+import values, * as all from "./values";
+
+const v0: string = values;
+const v1: string = all.one;
+const v2: string = all.nested;
+const v3: string = all.typed;
+const v4: string = all.constraint;
+const v5: string = all.counts;
+const v6: string = all.overloads;
+const v7: string = all.generic;
+const v8: string = all.boxes;
+const v9: string = all.made;
+const v10: string = all.returned(1);
+const v11: string = all.arrow(1);
+const v12: string = all.later();
+const v13: string = all.steps();
+const v14: string = new all.Service().own;
+const v15: string = new all.Service().opened;
+const v16: string = new all.Service().handled;
+const v17: string = all.Service.shared;
+const v18: string = all.events;
+const v19: string = all.narrowed(1, 1);
+const v21: string = new all.Recursive().method();
+const v22: string = all.handler;

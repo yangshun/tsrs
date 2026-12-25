@@ -451,6 +451,18 @@ corpus took fewer than 1,000 steps. Off under `--checkerAssignment go`.
 | `TSRS_DEAD_RETURN_INFERENCE` | unset (off in Go history, on in fast mode), `0`/`off`, `1`/`on` (on in every mode) | `0` walks to the end as tsgo does |
 | `TSRS_DEAD_RETURN_BUDGET` | default `100000` | the walk's own steps after which it stops (steps of other walks that run during it, such as resolving a member's type, do not count) |
 
+## Types of declarations without their arguments: `TSRS_TYPE_ONLY`
+
+While a checker computes the type of a declaration without an annotation, a call whose type does not depend on its
+arguments (one signature that is not generic, explicit type arguments, or overloads that all return one type) is not
+checked there but later, once, by the checker of its file (`crates/tsrs_checker/src/typeonly.rs`,
+notes/perf-type-only-evaluation.md). On in one-shot `--fast` compilations and `--build`; off under Go-compatible history,
+in watch mode, the language server, the API and the linter.
+
+| variable | values | effect |
+| --- | --- | --- |
+| `TSRS_TYPE_ONLY` | unset, `0` | `0` checks every argument on the way, as tsgo does |
+
 ## Shared declaration results between checkers: `TSRS_SHARED_RESULTS`
 
 On in one-shot `--fast` compilations (batch or incremental; not watch mode, `--build`, the language server, the API,

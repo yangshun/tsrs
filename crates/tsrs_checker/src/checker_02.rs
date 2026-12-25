@@ -253,9 +253,11 @@ impl Checker {
         if let Some(node) = node {
             let save_current_node = self.current_node;
             let save_within_unreachable_code = self.within_unreachable_code;
+            let save_type_only = std::mem::replace(&mut self.type_only, false);
             self.current_node = Some(node);
             self.instantiation_count = 0;
             self.check_source_element_worker(node);
+            self.type_only = save_type_only;
             self.current_node = save_current_node;
             self.within_unreachable_code = save_within_unreachable_code;
             self.end_instantiation_count();
@@ -480,6 +482,9 @@ impl Checker {
         let links = self.source_file_links.get(enclosing_file);
         if !links.type_checked.get() {
             links.deferred_nodes.borrow_mut().insert(node);
+            if self.rechecked_call == Some(node) {
+                self.rechecked_call = None;
+            }
         }
     }
 
@@ -495,17 +500,22 @@ impl Checker {
             if self.is_canceled() {
                 break;
             }
-            self.check_deferred_node(node);
+            self.check_deferred_node(context, node);
             i += 1;
         }
         *links.deferred_nodes.borrow_mut() = OrderedSet::default();
+        *links.unchecked_calls.borrow_mut() = FxHashSet::default();
     }
 
     // checker.go:2544
-    fn check_deferred_node(&mut self, node: P<Node>) {
+    fn check_deferred_node(&mut self, file: P<SourceFile>, node: P<Node>) {
         let save_current_node = self.current_node;
         self.current_node = Some(node);
         self.instantiation_count = 0;
+        if self.leaves_out_arguments && self.check_left_out_arguments(file, node) {
+            self.current_node = save_current_node;
+            return;
+        }
         match node.kind() {
             Kind::CallExpression
             | Kind::NewExpression

@@ -509,6 +509,13 @@ impl Checker {
             }
         }
         s.candidates = self.reorder_candidates(signatures, call_chain_flags);
+        if self.type_only
+            && candidates_out_array.is_none()
+            && let Some(signature) =
+                self.get_signature_without_arguments(node, &s.candidates, &s.type_arguments)
+        {
+            return signature;
+        }
         // Go stores the candidates slice itself in *candidatesOutArray, so later in-place updates of
         // s.candidates (chooseOverload, pickLongestCandidateSignature) are visible to the caller. We
         // re-copy the candidates before every return below to preserve that aliasing.
@@ -934,7 +941,7 @@ impl Checker {
     }
 
     // checker.go:9299
-    fn has_correct_arity(
+    pub(crate) fn has_correct_arity(
         &mut self,
         node: P<Node>,
         args: &[P<Node>],
