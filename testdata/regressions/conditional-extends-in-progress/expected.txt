@@ -1,0 +1,18 @@
+infer-constraint.ts(2,13): error TS2716: Type parameter 'T' has a circular default.
+infer-constraint.ts(4,13): error TS2716: Type parameter 'T' has a circular default.
+infer-constraint.ts(9,14): error TS2322: Type '2' is not assignable to type '1'.
+inherited-member.ts(3,7): error TS2415: Class 'G<T>' incorrectly extends base class 'T'.
+  'G<T>' is assignable to the constraint of type 'T', but 'T' could be instantiated with a different subtype of constraint '{ a: 1; }'.
+inherited-member.ts(6,14): error TS2322: Type '0' is not assignable to type '1'.
+inherited-member.ts(7,14): error TS2322: Type '0' is not assignable to type '2'.
+inherited-member.ts(8,14): error TS2322: Type '0' is not assignable to type '1'.
+inherited-property-types.ts(7,7): error TS7022: 'key' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+late-bound-members.ts(5,33): error TS2577: Return type annotation circularly references itself.
+late-bound-members.ts(7,16): error TS7022: 'first' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+same-declaration.ts(11,14): error TS2322: Type 'B' is not assignable to type '1'.
+static-private-constructor.ts(5,14): error TS2322: Type '"no"' is not assignable to type '"yes"'.
+type-parameter-default.ts(3,17): error TS2716: Type parameter 'T' has a circular default.
+type-parameter-default.ts(4,23): error TS4109: Type arguments for 'D' circularly reference themselves.
+type-parameter-default.ts(5,17): error TS2716: Type parameter 'T' has a circular default.
+union-identity.ts(4,19): error TS2716: Type parameter 'T' has a circular default.
+union-property-types.ts(3,23): error TS2502: 'c' is referenced directly or indirectly in its own type annotation.

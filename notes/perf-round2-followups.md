@@ -587,6 +587,18 @@ or a changed constraint before revisiting the approach.
   default RSS; no qualifying gain. Keep Go boolean spellings, quoting, clamped/base-detecting parsers and JSON
   compatibility rather than treating std substitutions as universally equivalent.
 
+- Checker hot paths, 2026-12-25. Measured with their numbers in the note of the change they belong to: a relation table
+  without control bytes, facts kept per long property list, answering one relation from another
+  (notes/perf-reduced-intersections.md); skipping flow walks that nothing can narrow, second version
+  (notes/perf-app-code.md); the sequential load during the parse (notes/perf-serial-load.md); leaving out more than the
+  arguments of a call (notes/perf-type-only-evaluation.md). Without a note of their own:
+  - Measuring the variances of only those type parameters whose arguments differ: the marker instantiations that are then
+    not created move the type ids after them, which order union constituents. Not exact in default mode.
+  - Formatting the arguments of a discarded error late: 1.6% of the samples on supabase-studio, 0.5-0.7% on t3code-server,
+    webpack and cal-diy, but printing a type can resolve types, so leaving it out is not safely exact.
+  - Huge pages for the checkers' heap only in allocations of 2 MiB and more (50 of them on mikro-orm, none on xstate-main),
+    with mimalloc's `allow_thp=2` (0.1%), or from the start of the process (peak RSS +4-6%).
+
 ## Clippy baseline (complete)
 
 `tools/lint/baseline.tsv` went from 1,373 findings to 312 (#57-#59, #61, #63; notes/lint-paydown-compiler.md) and is

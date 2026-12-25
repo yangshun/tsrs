@@ -46,3 +46,22 @@ Other rows of the combined run: collect files 10 -> 10 ms, parallel parse + reso
 105 -> 103 ms. Single-threaded user instructions (`bench/count.mjs`): 102.5577 G -> 102.5567 G. `perf stat` at 32
 checkers: page faults 34.1k both. Output of `--pretty false`, `--listFiles` and `--explainFiles` identical on vscode on
 the runner and on the ten older bench projects locally.
+
+## Running the rounds during the parse: simulated, not built (2026-12-25)
+
+Idea: the program thread only waits while the first round parses, so it could run the sequential load meanwhile, taking
+each file's result in queue order as it is finished. An instrumented build logged when each file of the first round
+was finished and what each `run_queued` cost, and replayed the rounds against those times (cbb807e, `--fast
+--listFilesOnly`, 4 vCPUs and 4 parse threads, two runs):
+
+| project | walk | sequential load | of it that could run before the walk ends |
+| --- | ---: | ---: | ---: |
+| supabase-studio | 377-386 ms | 29 ms | 2-7 ms |
+| vscode | 731-740 ms | 26 ms | 8-15 ms |
+| t3code-server | 227-231 ms | 16 ms | 3-4 ms |
+| mui-docs | 240-286 ms | 28-30 ms | 3 ms |
+| next-packages-next, webpack, xstate-main | 63-131 ms | 3-5 ms | 0-2 ms |
+
+The program thread waits for nearly the whole walk: the order of files is fixed, and a file it needs early is often
+finished late. The replay leaves out the planning before each round and the CPU time the program thread would take from
+the parsers. Not measured with more than four threads.

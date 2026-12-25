@@ -1,0 +1,29 @@
+a.ts(8,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(9,14): error TS2322: Type 'Tag<["yes", 1, 2]>' is not assignable to type '0'.
+a.ts(10,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(12,14): error TS2322: Type 'Tag<["yes", 1, unknown]>' is not assignable to type '0'.
+a.ts(13,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(19,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(20,14): error TS2322: Type 'Tag<["yes", string]>' is not assignable to type '0'.
+a.ts(21,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(25,14): error TS2322: Type 'Tag<["yes", number]>' is not assignable to type '0'.
+a.ts(26,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(27,14): error TS2322: Type 'Tag<["yes", number]>' is not assignable to type '0'.
+a.ts(28,14): error TS2322: Type 'Tag<["yes", 2]>' is not assignable to type '0'.
+a.ts(29,14): error TS2322: Type 'Tag<["yes", number]>' is not assignable to type '0'.
+a.ts(30,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(31,14): error TS2322: Type 'Tag<"no" | ["yes", unknown]>' is not assignable to type '0'.
+a.ts(32,14): error TS2322: Type 'Tag<never>' is not assignable to type '0'.
+a.ts(33,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(34,14): error TS2322: Type 'Tag<"no" | ["yes", number]>' is not assignable to type '0'.
+a.ts(36,14): error TS2322: Type 'Tag<"yes">' is not assignable to type '0'.
+a.ts(46,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(47,14): error TS2322: Type 'Tag<["yes", "x"]>' is not assignable to type '0'.
+a.ts(52,14): error TS2322: Type 'Tag<["yes", number]>' is not assignable to type '0'.
+a.ts(53,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(54,14): error TS2322: Type 'Tag<["yes", "a", "b"]>' is not assignable to type '0'.
+a.ts(55,14): error TS2322: Type 'Tag<"no">' is not assignable to type '0'.
+a.ts(59,9): error TS2322: Type '1 | 2' is not assignable to type '2'.
+  Type '1' is not assignable to type '2'.
+a.ts(60,9): error TS2322: Type '"no" | ["yes", 1, unknown]' is not assignable to type '"no"'.
+  Type '["yes", 1, unknown]' is not assignable to type '"no"'.
