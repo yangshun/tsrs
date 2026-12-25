@@ -940,6 +940,8 @@ impl CheckerPoolImpl {
                 }
                 crate::program::worker_pool().broadcast(|_| tsrs_core::ptr::release_own_arena());
             }
+            #[cfg(target_os = "linux")]
+            tsrs_core::allocator::huge_pages_for_heap();
             let recycle = program.checker_recycling && !self.single_threaded && max_memory() > 0;
             let shared = crate::sharedgraph::enabled() && !program.single_threaded();
             let create_and_assign = || {

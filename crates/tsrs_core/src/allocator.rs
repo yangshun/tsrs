@@ -54,3 +54,32 @@ pub fn huge_pages_for_lint() {
         crate::reserve::advise_huge_slabs();
     }
 }
+
+/// EXPERIMENT: advises the mapping that holds the heap block `p` for transparent huge pages.
+#[cfg(all(target_os = "linux", not(miri)))]
+pub fn huge_pages_for_heap() {
+    if std::env::var_os("TSRS_HEAP_THP").is_none() {
+        return;
+    }
+    let t = std::time::Instant::now();
+    if std::env::var_os("TSRS_HEAP_THP").is_some_and(|v| v == "2") {
+        unsafe extern "C" {
+            fn mi_option_set(option: i32, value: libc::c_long);
+        }
+        unsafe { mi_option_set(43, 2) };
+    }
+    let probe = Box::new(0u64);
+    let at = std::ptr::from_ref(&*probe).addr();
+    let Ok(maps) = std::fs::read_to_string("/proc/self/maps") else { return };
+    for line in maps.lines() {
+        let Some((range, _)) = line.split_once(' ') else { continue };
+        let Some((a, b)) = range.split_once('-') else { continue };
+        let (Ok(a), Ok(b)) = (usize::from_str_radix(a, 16), usize::from_str_radix(b, 16)) else { continue };
+        if (a..b).contains(&at) {
+            let r = unsafe { libc::madvise(std::ptr::without_provenance_mut(a), b - a, libc::MADV_HUGEPAGE) };
+            if std::env::var_os("TSRS_HEAP_THP_LOG").is_some() {
+                eprintln!("heap thp: {line} -> {r} in {:?}", t.elapsed());
+            }
+        }
+    }
+}
