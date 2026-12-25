@@ -379,10 +379,16 @@ impl Checker {
         if let Some(answer) = self.use_steady_entry(kind, key) {
             return answer;
         }
-        if self.steady_memo.recording >= MAX_NESTED_RECORDINGS {
+        // Without another frame if nothing is recorded: this can recurse until the instantiations are used up.
+        if self.steady_memo.recording >= MAX_NESTED_RECORDINGS || !self.can_record_for_steady_memo()
+        {
             return evaluate(self);
         }
         self.evaluate_for_steady_memo(kind, key, evaluate)
+    }
+
+    fn can_record_for_steady_memo(&self) -> bool {
+        !self.has_unfinished_members() && self.instantiation_count < INSTANTIATION_LIMIT
     }
 
     /// Not inlined: its frame is larger than those of the evaluation.
@@ -393,10 +399,6 @@ impl Checker {
         key: u64,
         evaluate: impl Fn(&mut Checker) -> Answer,
     ) -> Answer {
-        if self.has_unfinished_members() || self.instantiation_count >= INSTANTIATION_LIMIT {
-            self.steady_memo.count(kind, Event::Unfinished, 1);
-            return evaluate(self);
-        }
         let depth = self.instantiation_stack.len() as u32;
         let constraint_depth = self.conditional_constraint_depth;
         let r = self.begin_steady_recording();
@@ -443,6 +445,9 @@ impl Checker {
         let counts = (self.instantiation_count, self.total_instantiation_count);
         let reliability = self.reliability_flags;
         let Some(stored) = self.use_steady_entry(kind, key) else {
+            if !self.can_record_for_steady_memo() {
+                return evaluate(self);
+            }
             return self.evaluate_for_steady_memo(kind, key, evaluate);
         };
         let stored_counts = (self.instantiation_count, self.total_instantiation_count);
