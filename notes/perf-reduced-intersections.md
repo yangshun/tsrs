@@ -164,3 +164,21 @@ Rejected here:
 - Not built: passing the relation-cache miss of `isTypeRelatedTo` on to `recursiveTypeRelatedTo`, which looks the same
   key up again (196k to 640k times). The second lookup finds its cache lines loaded; at about 40 instructions each that
   is 0.06% (an estimate).
+
+## Rejected: not reading the types of optional properties (--fast)
+
+A property that is optional in every constituent cannot make the intersection `never`, so its types need not be read for
+the test. Go reads them. Leaving them out in `--fast` saved another 3.1% of the instructions on mui-docs and 0.02 to 0.16%
+on six other projects, and passed both suites. A review found what the read does besides answering the question:
+
+- it reduces unions before one of their members is tested (notes/open-history-dependence.md, section 7);
+- it finds a circle that runs through the property. The errors for it were lost (`type Options = Partial<{ size?:
+  Store["size"] } & { size?: () => void }>` with `class Store { size = read(); }` and `read(o: Options = {})`), or the circle was
+  entered in the middle later on, with errors in programs that tsgo accepts;
+- in an unchecked declaration file such a circle makes the property `any`. Without the read it had a type, and its uses
+  had errors;
+- it reports TS2590 and TS2589 for types that nothing else asks for;
+- a conditional type in it (`[I] extends [never]`) gets the answer from inside the test.
+
+Generated programs that record which property types were read differed from tsgo in 67 of 420 cases, and in 8 of 420
+without the shortcut.

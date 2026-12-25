@@ -1119,6 +1119,18 @@ impl Checker {
         self.get_reduced_type_worker(t)
     }
 
+    /// Whether the reduced form of union `t` is final. While one of its intersections is tested for never, the test counts
+    /// as failed. Go keeps the union reduced that way, so a program can have an error or not, depending on which of its
+    /// types is checked first. The canonical history does not keep it: which file a checker checks first is not the
+    /// same in every run there.
+    fn keeps_reduced_union(t: P<Type>) -> bool {
+        tsrs_core::compat::go_compatible_history()
+            || !t.types().iter().any(|t| {
+                t.flags().intersects(TypeFlags::Intersection)
+                    && t.object_flags().intersects(ObjectFlags::IsNeverIntersectionInProgress)
+            })
+    }
+
     // checker.go:22612
     #[inline(never)]
     fn get_reduced_type_worker(&mut self, t: P<Type>) -> P<Type> {
@@ -1128,6 +1140,9 @@ impl Checker {
                     return reduced_type;
                 }
                 let reduced_type = self.get_reduced_union_type(t);
+                if !Self::keeps_reduced_union(t) {
+                    return reduced_type;
+                }
                 let previous = t.as_union_type().resolved_reduced_type();
                 t.as_union_type().set_resolved_reduced_type(Some(reduced_type));
                 self.note_replaced(previous, reduced_type);
@@ -1201,7 +1216,7 @@ impl Checker {
         // A name that occurs in more than one constituent occurs in one other than skipped, so skipped
         // only needs its members looked up, which may not resolve them.
         let types = t.types();
-        let skipped = if self.lazy_members {
+        let mut skipped = if self.lazy_members {
             types.iter().position(|&t| {
                 // Mapped types with an `as` clause are not given lazy tables and are resolved
                 // in full on lookup; skipping them only reorders resolution (issue #649).
@@ -1237,6 +1252,17 @@ impl Checker {
                 total += props.len();
                 counts.lists.push(props);
             }
+        }
+        // tsrs-only: with the names of skipped no member of it needs to be looked up, and the names are tested in the
+        // order of the constituents. Only if another constituent has a name to look up: finding the names resolves what
+        // looking one up resolves.
+        if let Some(i) = skipped
+            && total != 0
+            && let Some(names) = self.lazy_mapped_type_names(types[i])
+        {
+            total += names.len();
+            counts.lists.insert(i, names);
+            skipped = None;
         }
         // tsrs: only the names that occur in two lists matter, and a list's names are unique.
         if skipped.is_none() && counts.lists.iter().filter(|list| !list.is_empty()).count() < 2 {
@@ -1507,7 +1533,7 @@ impl Checker {
             return union_type;
         };
         let reduced = self.get_union_type(&reduced_types);
-        if reduced.flags().intersects(TypeFlags::Union) {
+        if reduced.flags().intersects(TypeFlags::Union) && Self::keeps_reduced_union(reduced) {
             let previous = reduced.as_union_type().resolved_reduced_type();
             reduced.as_union_type().set_resolved_reduced_type(Some(reduced));
             self.note_replaced(previous, reduced);

@@ -1,0 +1,3 @@
+use-order.ts(5,31): error TS2322: Type '"circle"' is not assignable to type '"point"'.
+use-postponed.ts(6,31): error TS2322: Type '"circle"' is not assignable to type '"point"'.
+use-property.ts(8,31): error TS2322: Type '"circle"' is not assignable to type '"point"'.

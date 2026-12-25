@@ -1,4 +1,4 @@
-# open-history-dependence: four cases whose output still depends on the checker assignment (not fixed), and two fixed
+# open-history-dependence: four cases whose output still depends on the checker assignment (not fixed), and three fixed
 
 > These measurements predate `--fast` and use the commits and releases recorded below. "Default mode" here
 > describes the optimized checker behavior that was then the default. Current source builds use Go's checker
@@ -402,3 +402,27 @@ test file without having checked `zod.gen.ts` files its error against `zod.gen.t
 makes valid is unused. Section 5's fix does not change it (the default mode still prints `(154,11)` at 2 checkers).
 Making it canonical means a depth that does not depend on the cache, the same redesign section 1 describes for base
 constraints.
+
+## 7. A union reduced while one of its members is tested for `never` (fixed with --fast)
+
+```ts
+interface CircleOnly { label: Shape["kind"]; kind: "circle"; radius: number }
+interface SquareOnly { label: string; kind: "square"; side: number }
+type Both = CircleOnly & SquareOnly;
+type Shape = Both | { kind: "point"; x: number };
+```
+
+`Both` is `never`, because of `kind`. The test takes the shared properties in order, and the type of `label` asks for the
+reduced form of `Shape` while `Both` counts as "not never" (checker.go:22612 sets the flag first). Go stores that form, with
+`Both` in it, in `resolvedReducedType`, where it stays. A program whose checker meets `Both` first then has
+`TS2339: Property 'x' does not exist on type 'Shape'` at every `shape.x`; one that has used `Shape` before does not.
+
+Default mode does the same as Go. With `--fast` the order is another one: files are stolen, arguments that cannot change
+a type wait for the check of their file, a type that another checker has published is not computed, and the names of a
+mapped constituent are looked up last. Each of these gave such errors in a program that tsgo accepts with every number of
+checkers, two of them in another set of files in each run. The canonical history therefore does not store a reduced
+union while one of its intersections is being tested (`keeps_reduced_union`); the next question reduces it again.
+`testdata/regressions/union-reduced-in-never-check` has the first three.
+
+What a property gets from such a union stays: `names: keyof Shape` read by the test is `"kind"` for good, where a later
+read would give all the names of the point.
