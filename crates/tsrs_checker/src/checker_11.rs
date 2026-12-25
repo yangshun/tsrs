@@ -1386,8 +1386,10 @@ impl Checker {
             // The type of such a property is deferred: only the test for never asks for it.
             return if may_be_never { None } else { Some(false) };
         }
-        if types[0] == types[1] {
-            return Some(false); // the intersection of a type with itself creates nothing
+        if types[0] == types[1] && !types[0].flags().intersects(TypeFlags::Intersection) {
+            // The intersection of a type with itself creates nothing, except that of an intersection with an alias: it is
+            // the one without the alias.
+            return Some(false);
         }
         // The intersection is found again by its key, except that one with a type variable relates its constraint
         // first, and a too large one is an error that is not kept.

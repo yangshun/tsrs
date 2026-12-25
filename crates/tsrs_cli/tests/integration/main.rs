@@ -78,6 +78,7 @@ mod split_check;
 mod symbol_name_literal_clone;
 mod sys_unix_test;
 mod trace_resolution_order;
+mod type_count;
 mod type_only_evaluation;
 mod union_too_complex_cross_product;
 mod unsupported_commands;
