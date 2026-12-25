@@ -1265,14 +1265,20 @@ impl Checker {
                 if keep { Some(p) } else { None }
             }));
             let mut discriminant_members = Vec::new();
-            discriminant_members.extend(
-                self.get_layout_properties_of_type(contextual_type).iter().copied().filter(|&s| {
-                    let node_members = node.symbol().unwrap().members();
-                    s.flags().intersects(SymbolFlags::Optional)
-                        && node_members.is_none_or(|m| m.lookup(s.name()).is_none())
-                        && self.is_discriminant_property(Some(contextual_type), s.name())
-                }),
-            );
+            let properties = self.get_layout_properties_of_type(contextual_type);
+            let own_properties = contextual_type.flags().intersects(TypeFlags::Union)
+                && self.get_reduced_apparent_type(contextual_type) == contextual_type;
+            let properties = if own_properties {
+                self.members_that_can_discriminate(contextual_type, properties)
+            } else {
+                properties.into()
+            };
+            discriminant_members.extend(properties.iter().copied().filter(|&s| {
+                let node_members = node.symbol().unwrap().members();
+                s.flags().intersects(SymbolFlags::Optional)
+                    && node_members.is_none_or(|m| m.lookup(s.name()).is_none())
+                    && self.is_discriminant_property(Some(contextual_type), s.name())
+            }));
             let mut discriminator = ObjectLiteralDiscriminator {
                 props: discriminant_properties,
                 members: discriminant_members,

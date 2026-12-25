@@ -2816,6 +2816,89 @@ impl Checker {
         Some(known)
     }
 
+    /// tsrs-only: the members of `properties`, the contextual union `target`'s own properties, that can matter as a
+    /// discriminant when an object literal or a JSX element does not specify them.
+    ///
+    /// Discriminating a contextual union asks for every optional discriminant the literal lacks whether `undefined` is
+    /// assignable to its type in each constituent. That does not depend on the literal, and when all constituents
+    /// that have the property agree, `discriminate_type_by_discriminable_items` leaves its set as it was, whatever the
+    /// set is. Component property unions have hundreds of such members and are asked about once per element. A member
+    /// is dropped when it is not optional, when it is known not to be a discriminant, or when the constituents'
+    /// answers are all known (`discriminant_property_types`) and agree by a test of type flags. Asking about it again
+    /// would create, instantiate and resolve nothing. The list is made at the second request, when the first has
+    /// resolved most types, and again at the fourth, eighth and so on for types resolved since.
+    pub(crate) fn members_that_can_discriminate(
+        &mut self,
+        target: P<Type>,
+        properties: &'static [P<Symbol>],
+    ) -> std::rc::Rc<[P<Symbol>]> {
+        let epoch = self.members_reset_epoch;
+        let usable = self.strict_null_checks && !self.has_unfinished_members();
+        let entry = self.discriminating_members.entry(target).or_default();
+        if entry.epoch != epoch || entry.properties != properties.as_ptr() {
+            *entry = DiscriminatingMembers {
+                epoch,
+                properties: properties.as_ptr(),
+                uses: 0,
+                members: None,
+            };
+        }
+        entry.uses = entry.uses.saturating_add(1);
+        if !usable || entry.uses == 1 {
+            return entry.members.clone().unwrap_or_else(|| properties.into());
+        }
+        if !entry.uses.is_power_of_two()
+            && let Some(members) = &entry.members
+        {
+            return std::rc::Rc::clone(members);
+        }
+        let members: std::rc::Rc<[P<Symbol>]> = properties
+            .iter()
+            .copied()
+            .filter(|&prop| self.missing_member_can_discriminate(target, prop))
+            .collect();
+        if let Some(entry) = self.discriminating_members.get_mut(&target) {
+            entry.members = Some(std::rc::Rc::clone(&members));
+        }
+        members
+    }
+
+    /// See `members_that_can_discriminate`.
+    fn missing_member_can_discriminate(&mut self, target: P<Type>, prop: P<Symbol>) -> bool {
+        if !prop.flags().intersects(SymbolFlags::Optional) {
+            return false;
+        }
+        let check_flags = prop.check_flags();
+        if !check_flags.intersects(CheckFlags::SyntheticProperty) {
+            return false;
+        }
+        if !check_flags.intersects(CheckFlags::IsDiscriminantComputed) {
+            return true;
+        }
+        if !check_flags.intersects(CheckFlags::IsDiscriminant) {
+            return false;
+        }
+        let Some(known) = self.discriminant_property_types(target, target.types(), prop.name())
+        else {
+            return true;
+        };
+        let mut agreed = None;
+        for t in known.iter() {
+            match t.get() {
+                None => return true,
+                Some(None) => {} // no such property: the constituent stays as it is
+                Some(Some(t)) => {
+                    let accepts = accepts_undefined(t);
+                    if accepts.is_none() || agreed.is_some() && agreed != accepts {
+                        return true;
+                    }
+                    agreed = accepts;
+                }
+            }
+        }
+        false
+    }
+
     /// See `discriminant_property_types`.
     #[expect(
         clippy::option_option,
@@ -4957,6 +5040,36 @@ pub(crate) fn are_different_plain_literals(a: P<Type>, b: P<Type>) -> bool {
             TypeFlags::StringLiteral | TypeFlags::NumberLiteral | TypeFlags::BigIntLiteral
         )
         && a.as_literal_type().regular_type.get() != b.as_literal_type().regular_type.get()
+}
+
+/// `isTypeAssignableTo(undefined, t)` under `strictNullChecks`, when the flags of `t` and its constituents tell.
+fn accepts_undefined(t: P<Type>) -> Option<bool> {
+    const ACCEPTS: TypeFlags =
+        TypeFlags::Any.union(TypeFlags::Unknown).union(TypeFlags::Undefined).union(TypeFlags::Void);
+    const UNCLEAR: TypeFlags = TypeFlags::Instantiable.union(TypeFlags::Intersection);
+    let mut flags = t.flags();
+    if flags.intersects(TypeFlags::Union) {
+        flags = t.types().iter().fold(TypeFlags::empty(), |flags, t| flags | t.flags());
+    }
+    if flags.intersects(ACCEPTS) {
+        return Some(true);
+    }
+    if flags.intersects(UNCLEAR) { None } else { Some(false) }
+}
+
+/// `members_that_can_discriminate` of one union.
+pub(crate) struct DiscriminatingMembers {
+    epoch: u32,
+    /// The property list the answer is for.
+    properties: *const P<Symbol>,
+    uses: u32,
+    members: Option<std::rc::Rc<[P<Symbol>]>>,
+}
+
+impl Default for DiscriminatingMembers {
+    fn default() -> Self {
+        DiscriminatingMembers { epoch: 0, properties: std::ptr::null(), uses: 0, members: None }
+    }
 }
 
 /// By constituent of a union, the type `get_type_of_property_or_index_signature_of_type` gives one name, when known
