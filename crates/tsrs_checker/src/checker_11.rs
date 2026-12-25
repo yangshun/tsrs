@@ -952,7 +952,7 @@ impl Checker {
         let m = t.as_mapped_type();
         if m.resolved_apparent_type.get().is_none() {
             let resolved = self.get_resolved_apparent_type_of_mapped_type(t);
-            m.resolved_apparent_type.set(Some(resolved));
+            self.replace_cached_type(&m.resolved_apparent_type, resolved);
         }
         m.resolved_apparent_type.get().unwrap()
     }
@@ -1013,7 +1013,9 @@ impl Checker {
                     Some(this_argument),
                     true, /*needApparentType*/
                 );
+                let previous = d.resolved_apparent_type();
                 d.set_resolved_apparent_type(Some(resolved));
+                self.note_replaced(previous, resolved);
             }
             return d.resolved_apparent_type().unwrap();
         }
@@ -1027,7 +1029,7 @@ impl Checker {
                 Some(this_argument),
                 true, /*needApparentType*/
             );
-            self.cached_types.insert(key, result);
+            self.cache_type(key, result);
             result
         }
     }
@@ -1071,7 +1073,9 @@ impl Checker {
                     return reduced_type;
                 }
                 let reduced_type = self.get_reduced_union_type(t);
+                let previous = t.as_union_type().resolved_reduced_type();
                 t.as_union_type().set_resolved_reduced_type(Some(reduced_type));
+                self.note_replaced(previous, reduced_type);
                 return reduced_type;
             }
         } else if t.flags().intersects(TypeFlags::Intersection) {
@@ -1430,7 +1434,9 @@ impl Checker {
         };
         let reduced = self.get_union_type(&reduced_types);
         if reduced.flags().intersects(TypeFlags::Union) {
+            let previous = reduced.as_union_type().resolved_reduced_type();
             reduced.as_union_type().set_resolved_reduced_type(Some(reduced));
+            self.note_replaced(previous, reduced);
         }
         reduced
     }
@@ -1719,7 +1725,7 @@ impl Checker {
             if let Some(target) = d.target.get() {
                 let target_default = self.get_resolved_type_parameter_default(target);
                 let resolved = self.instantiate_type(target_default, d.mapper.get());
-                d.resolved_default_type.set(Some(resolved));
+                self.replace_cached_type(&d.resolved_default_type, resolved);
             } else {
                 // To block recursion, set the initial value to the resolvingDefaultType.
                 d.resolved_default_type.set(Some(self.resolving_default_type));
@@ -2802,7 +2808,9 @@ impl Checker {
             };
             // tsrs-only: not cached when the instantiation reported TS2590 (`too_complex_since`).
             if !self.too_complex_since(too_complex_before) {
-                self.object_type_instantiations.own.get_mut(&target).unwrap().insert(key, r);
+                let previous =
+                    self.object_type_instantiations.own.get_mut(&target).unwrap().insert(key, r);
+                self.note_replaced(previous, r);
             }
             if r.flags().intersects(TypeFlags::ObjectFlagsType)
                 && !r.object_flags_lazy().intersects(ObjectFlags::CouldContainTypeVariablesComputed)
@@ -3132,7 +3140,8 @@ impl Checker {
                 }
                 // tsrs-only: not cached when the instantiation reported TS2590 (`too_complex_since`).
                 if !self.too_complex_since(too_complex_before) {
-                    root.instantiations.set(key, r);
+                    let previous = root.instantiations.set(key, r);
+                    self.note_replaced(previous, r);
                 }
                 result = Some(r);
                 // The mapper and its type list are garbage unless the result kept the mapper (79%, notes/mem-census.md).
@@ -3660,7 +3669,9 @@ impl Checker {
         let result = self.instantiate_anonymous_type(t, mapper, alias.alias());
         // tsrs-only: not cached when the instantiation reported TS2590 (`too_complex_since`).
         if !self.too_complex_since(too_complex_before) {
-            self.object_type_instantiations.own.get_mut(&t).unwrap().insert(key, result);
+            let previous =
+                self.object_type_instantiations.own.get_mut(&t).unwrap().insert(key, result);
+            self.note_replaced(previous, result);
         }
         result
     }
@@ -3831,7 +3842,7 @@ impl Checker {
             let type_parameter = self.get_type_parameter_from_mapped_type(t);
             let constraint_type =
                 self.get_constraint_of_type_parameter(type_parameter).unwrap_or(self.error_type);
-            m.constraint_type.set(Some(constraint_type));
+            self.replace_cached_type(&m.constraint_type, constraint_type);
         }
         m.constraint_type.get().unwrap()
     }
@@ -3843,7 +3854,7 @@ impl Checker {
         if m.name_type.get().is_none() {
             let name_type = self.get_type_from_type_node(name_type_node);
             let instantiated = self.instantiate_type(name_type, m.mapper.get());
-            m.name_type.set(Some(instantiated));
+            self.replace_cached_type(&m.name_type, instantiated);
         }
         m.name_type.get()
     }
@@ -3860,7 +3871,7 @@ impl Checker {
                     get_mapped_type_modifiers(t).intersects(MappedTypeModifiers::IncludeOptional),
                 );
                 let template_type = self.instantiate_type(with_optionality, m.mapper.get());
-                m.template_type.set(Some(template_type));
+                self.replace_cached_type(&m.template_type, template_type);
             } else {
                 m.template_type.set(Some(self.error_type));
             }
@@ -4415,7 +4426,7 @@ impl Checker {
             result.flags().intersects(TypeFlags::Conditional),
             "Identity instantiation of a conditional type should remain deferred"
         );
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         result
     }
 }

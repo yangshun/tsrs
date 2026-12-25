@@ -53,3 +53,23 @@ intersections costs about 260,000 instantiations there.
 - **Not resolving the type of a property that cannot be a unit type** (`is_property_of_unit_type`): 0.1 to 0.2%, and it
   leaves types uncreated. **Constant type parameter checks, widening of values without a contextual type, deferred type
   argument checks:** 0.0 to 0.1%.
+
+## A hole found later: parts of a type that are computed twice
+
+The memo is emptied when a cached type is replaced, but only the caches of symbols, expressions and type nodes said
+so. A mapped type's name type, constraint, template and modifiers type, a type parameter's constraint, the branches of
+a conditional type, `cachedTypes` and the instantiation tables are also computed first and set afterwards, and
+computing one can come back to the same type through a circle. The inner request then fills the cache from a type that
+is `any` for the moment, clean evaluations are stored from it, and the outer request overwrites it. The memo went on
+answering for the first one: `keyof` stayed deferred (`steady-memo-replaced-name-type`), or an error was lost
+(`steady-memo-replaced-lost-error`), with `--fast` as well. All these caches now call `note_replaced`, and so do
+reduced and apparent types, constraints of indexed accesses, instantiation expressions and the tables for signatures,
+iteration types and narrowed types. A build that logged every replaced value over the catalog, the fixtures and 100 small
+programs showed that values of reduced unions and instantiation expressions are really replaced; reading the code had
+missed both.
+
+Random programs found it: mapped types whose constraint and name type take another branch while a property is `any`,
+asked for from the initializers of those properties, with the memo on, off and in shadow mode, and compared with tsgo.
+Three simpler generators had found nothing in several thousand programs. With single guards of the memo switched off,
+those three noticed 4 of 13, so finding nothing had meant little. mikro-orm, one checker: 55.981 -> 55.920 Ginstr in
+default mode, 45.167 -> 45.119 with `--fast`, so the extra clearing costs nothing.

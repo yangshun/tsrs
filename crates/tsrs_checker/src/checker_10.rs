@@ -129,7 +129,8 @@ impl Checker {
         let mut instantiation = self.cached_signatures.get(&key);
         if instantiation.is_none() {
             let created = self.create_signature_instantiation(sig, type_arguments);
-            self.cached_signatures.insert(key, created);
+            let previous = self.cached_signatures.insert(key, created);
+            self.note_replaced(previous, created);
             instantiation = Some(created);
         }
         instantiation.unwrap()
@@ -252,7 +253,8 @@ impl Checker {
             let m = new_array_to_single_type_mapper(signature.type_parameters(), self.any_type);
             let created =
                 self.instantiate_signature_ex(signature, m, true /*eraseTypeParameters*/);
-            self.cached_signatures.insert(key, created);
+            let previous = self.cached_signatures.insert(key, created);
+            self.note_replaced(previous, created);
             erased = Some(created);
         }
         erased.unwrap()
@@ -267,7 +269,8 @@ impl Checker {
         let mut canonical = self.cached_signatures.get(&key);
         if canonical.is_none() {
             let created = self.create_canonical_signature(signature);
-            self.cached_signatures.insert(key, created);
+            let previous = self.cached_signatures.insert(key, created);
+            self.note_replaced(previous, created);
             canonical = Some(created);
         }
         canonical.unwrap()
@@ -338,7 +341,8 @@ impl Checker {
             new_type_mapper(type_parameters, alloc_vec(base_constraints)),
             true, /*eraseTypeParameters*/
         );
-        self.cached_signatures.insert(key, result);
+        let previous = self.cached_signatures.insert(key, result);
+        self.note_replaced(previous, result);
         result
     }
 

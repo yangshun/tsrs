@@ -1,0 +1,8 @@
+a.ts(9,18): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+a.ts(9,32): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+a.ts(9,66): error TS1360: Type '"fast" | "slow" | "two" | "w_one"' does not satisfy the expected type '"none"'.
+  Type '"fast"' is not assignable to type '"none"'.
+a.ts(9,66): error TS1360: Type 'string | number | symbol' does not satisfy the expected type '"none"'.
+  Type 'string' is not assignable to type '"none"'.
+a.ts(10,18): error TS7022: 'third' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+a.ts(10,33): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.

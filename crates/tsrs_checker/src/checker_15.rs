@@ -622,7 +622,7 @@ impl Checker {
         let static_prop = self.new_property("static", static_type);
         members.set("static", static_prop);
         let override_type = self.new_anonymous_type(None, Some(members), &[], &[], &[]);
-        self.cached_types.insert(key, override_type);
+        self.cache_type(key, override_type);
         override_type
     }
 
@@ -1285,7 +1285,8 @@ impl Checker {
             };
             self.discriminate_type_by_discriminable_items(contextual_type, &mut discriminator)
         };
-        self.discriminated_contextual_types.insert(key, discriminated);
+        let previous = self.discriminated_contextual_types.insert(key, discriminated);
+        self.note_replaced(previous, discriminated);
         discriminated
     }
 
@@ -2017,7 +2018,7 @@ impl Checker {
             // Go stores the (possibly nil) result; a nil map entry reads back as a cache miss.
             match mapped {
                 Some(mapped) => {
-                    self.cached_types.insert(key, mapped);
+                    self.cache_type(key, mapped);
                 }
                 None => {
                     self.cached_types.remove(&key);
@@ -2027,7 +2028,7 @@ impl Checker {
         }
         // If `type` is generic and should be wrapped in `Awaited<T>`, return it.
         if self.is_awaited_type_needed(t) {
-            self.cached_types.insert(key, t);
+            self.cache_type(key, t);
             return Some(t);
         }
         let mut this_type_for_error: Option<P<Type>> = None;
@@ -2089,7 +2090,7 @@ impl Checker {
             );
             self.awaited_type_stack.pop();
             let awaited_type = awaited_type?;
-            self.cached_types.insert(key, awaited_type);
+            self.cache_type(key, awaited_type);
             return Some(awaited_type);
         }
         // The type was not a promise, so it could not be unwrapped any further.
@@ -2124,7 +2125,7 @@ impl Checker {
             }
             return None;
         }
-        self.cached_types.insert(key, t);
+        self.cache_type(key, t);
         Some(t)
     }
 

@@ -3465,7 +3465,8 @@ impl Checker {
         }
         let result = self.get_iteration_types_of_iterable_worker(t, use_, error_node);
         if !no_cache {
-            self.iteration_types_cache.insert(key, result);
+            let previous = self.iteration_types_cache.insert(key, result);
+            self.note_replaced(previous, result);
         }
         result
     }

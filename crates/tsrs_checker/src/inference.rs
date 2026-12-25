@@ -1788,7 +1788,8 @@ impl Checker {
         let t = self.create_reverse_mapped_type(source, target, constraint);
         // Go also stores a nil result, which reads back as a miss; not storing it is equivalent.
         if let Some(t) = t {
-            self.reverse_homomorphic_mapped_cache.insert(key, t);
+            let previous = self.reverse_homomorphic_mapped_cache.insert(key, t);
+            self.note_replaced(previous, t);
         }
         t
     }
@@ -1915,7 +1916,8 @@ impl Checker {
         self.reverse_mapped_source_stack.pop();
         self.reverse_mapped_target_stack.pop();
         self.reverse_expanding_flags = save_expanding_flags;
-        self.reverse_mapped_cache.insert(key, t);
+        let previous = self.reverse_mapped_cache.insert(key, t);
+        self.note_replaced(previous, t);
         t
     }
 

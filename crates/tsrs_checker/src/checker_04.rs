@@ -1679,7 +1679,7 @@ impl Checker {
         if is_cached {
             let previous =
                 self.flow_type_cache.get_or_insert_with(FxHashMap::default).insert(node, t);
-            self.note_replaced_type(previous, t);
+            self.note_replaced(previous, t);
         }
         t
     }
@@ -2018,7 +2018,7 @@ impl Checker {
         self.push_contextual_type(node, Some(any_type), false /*isCache*/);
         let t = self.check_expression_ex(node, CheckMode::SkipContextSensitive);
         let previous = self.context_free_types.insert(node, t);
-        self.note_replaced_type(previous, t);
+        self.note_replaced(previous, t);
         self.pop_contextual_type();
         t
     }
@@ -2848,7 +2848,7 @@ impl Checker {
                 | ObjectFlags::ArrayLiteral
                 | ObjectFlags::ContainsObjectOrArrayLiteral,
         );
-        self.cached_types.insert(key, literal_type);
+        self.cache_type(key, literal_type);
         literal_type
     }
 }

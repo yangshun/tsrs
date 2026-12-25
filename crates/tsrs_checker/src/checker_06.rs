@@ -155,7 +155,8 @@ impl Checker {
             non_applicable_type: None,
         };
         let result = get_instantiated_type(self, &mut st, expr_type);
-        self.instantiation_expression_types.insert(key, result);
+        let previous = self.instantiation_expression_types.insert(key, result);
+        self.note_replaced(previous, result);
         let error_type =
             if st.has_some_applicable_signature { st.non_applicable_type } else { Some(expr_type) };
         if let Some(error_type) = error_type {

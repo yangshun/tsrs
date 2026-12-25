@@ -23,9 +23,10 @@
 //!   results (a type predicate, variances, an awaited type, a computed property name, an untyped contextual parameter,
 //!   or an IIFE placeholder signature). Reading one of these, or anything while a member table is being built, taints
 //!   all active frames (`taint(0)`).
-//! - Values overwritten later: a re-entrantly resolved symbol, expression, or type node (`note_replaced_type`), a
-//!   failed relation re-run for error reporting (`remember_relation`), or a re-entrant subtype reduction. If the new
-//!   value differs, all memo entries are cleared (`forget_answers`).
+//! - Values overwritten later: a re-entrantly resolved symbol, expression, type node, part of a type (a mapped type's
+//!   name type, say) or instantiation (`note_replaced`), a failed relation re-run for error reporting
+//!   (`remember_relation`), or a re-entrant subtype reduction. If the new value differs, all memo entries are cleared
+//!   (`forget_answers`).
 //!
 //! Taint is tracked with serial numbers. Every frame, walk, loop-stack entry and type resolution takes one; a taint
 //! event carries the serial of its source and taints the active frames that are younger than the source (they
@@ -715,14 +716,34 @@ impl Checker {
     /// Caches a resolved type and invalidates memos if it replaces a different one.
     #[inline]
     pub(crate) fn remember_type(&mut self, remembered: &Cell<Option<P<Type>>>, t: P<Type>) {
-        self.note_replaced_type(remembered.replace(Some(t)), t);
+        self.note_replaced(remembered.replace(Some(t)), t);
     }
 
-    /// Invalidates memos if `t` replaces a different `previous` type: a re-entrant resolution finishes the inner call
+    /// Go's `if x == nil { x = compute() }` for a type kept with another type (a mapped type's constraint, say):
+    /// computing it can come back to the same type and fill the field first, from a type that is `any` for the moment.
+    #[inline]
+    pub(crate) fn replace_cached_type(
+        &mut self,
+        field: &tsrs_core::sharedgraph::OvCell<Option<P<Type>>>,
+        t: P<Type>,
+    ) {
+        let previous = field.get();
+        field.set(Some(t));
+        self.note_replaced(previous, t);
+    }
+
+    /// `c.cachedTypes[key] = t`, with the same care.
+    #[inline]
+    pub(crate) fn cache_type(&mut self, key: CachedTypeKey, t: P<Type>) {
+        let previous = self.cached_types.insert(key, t);
+        self.note_replaced(previous, t);
+    }
+
+    /// Invalidates memos if `new` replaces a different `previous` value: a re-entrant resolution finishes the inner call
     /// first, and as in Go the outer result overwrites it, leaving memo entries built from the inner type stale.
     #[inline]
-    pub(crate) fn note_replaced_type(&mut self, previous: Option<P<Type>>, t: P<Type>) {
-        if previous.is_some_and(|previous| previous != t) {
+    pub(crate) fn note_replaced<T: PartialEq + Copy>(&mut self, previous: Option<T>, new: T) {
+        if previous.is_some_and(|previous| previous != new) {
             self.forget_answers();
         }
     }

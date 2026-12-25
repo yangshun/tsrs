@@ -267,7 +267,8 @@ impl Checker {
             let result = self.instantiate_type_with_alias(t, Some(mapper), alias);
             // tsrs-only: not cached when the instantiation reported TS2590 (`too_complex_since`).
             if !self.too_complex_since(too_complex_before) {
-                links.instantiations.set(key, result);
+                let previous = links.instantiations.set(key, result);
+                self.note_replaced(previous, result);
                 if !tsrs_core::compat::go_compatible_history()
                     && alias.is_none()
                     && Self::is_memoizable_alias_type(result)
@@ -660,9 +661,8 @@ impl Checker {
                                 self.create_computed_enum_type(member_symbol)
                             };
                             let member_links = self.declared_type_links.get(member_symbol);
-                            member_links
-                                .declared_type
-                                .set(Some(self.get_fresh_type_of_literal_type(member_type)));
+                            let fresh_type = self.get_fresh_type_of_literal_type(member_type);
+                            self.remember_type(&member_links.declared_type, fresh_type);
                             Some(member_type)
                         }
                     }));
@@ -684,7 +684,7 @@ impl Checker {
                 enum_type.flags.set(enum_type.flags() | TypeFlags::EnumLiteral);
                 enum_type.set_symbol(Some(symbol));
             }
-            links.declared_type.set(Some(enum_type));
+            self.remember_type(&links.declared_type, enum_type);
         }
         links.declared_type.get().unwrap()
     }
@@ -1664,7 +1664,7 @@ impl Checker {
             return cached;
         }
         let result = self.instantiate_type(t, Some(self.permissive_mapper));
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         result
     }
 
@@ -1678,7 +1678,7 @@ impl Checker {
             return cached;
         }
         let result = self.instantiate_type(t, Some(self.restrictive_mapper));
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         // We set the following so we don't attempt to set the restrictive instance of a restrictive instance
         // which is redundant - we'll produce new type identities, but all type params have already been mapped.
         // This also gives us a way to detect restrictive instances upon comparisons and _disable_ the "distributeive constraint"
@@ -1705,7 +1705,7 @@ impl Checker {
         }
         let result = self.new_type_parameter(t.symbol());
         result.as_type_parameter().constraint.set(Some(self.no_constraint_type));
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         result
     }
 
@@ -1732,7 +1732,8 @@ impl Checker {
             let true_type_node =
                 d.root.get().unwrap().node.get().unwrap().as_conditional_type_node().true_type;
             let true_type = self.get_type_from_type_node(true_type_node);
-            d.resolved_true_type.set(Some(self.instantiate_type(true_type, d.mapper.get())));
+            let true_type = self.instantiate_type(true_type, d.mapper.get());
+            self.replace_cached_type(&d.resolved_true_type, true_type);
         }
         d.resolved_true_type.get().unwrap()
     }
@@ -1744,7 +1745,8 @@ impl Checker {
             let false_type_node =
                 d.root.get().unwrap().node.get().unwrap().as_conditional_type_node().false_type;
             let false_type = self.get_type_from_type_node(false_type_node);
-            d.resolved_false_type.set(Some(self.instantiate_type(false_type, d.mapper.get())));
+            let false_type = self.instantiate_type(false_type, d.mapper.get());
+            self.replace_cached_type(&d.resolved_false_type, false_type);
         }
         d.resolved_false_type.get().unwrap()
     }
@@ -1757,11 +1759,11 @@ impl Checker {
                 let true_type_node =
                     d.root.get().unwrap().node.get().unwrap().as_conditional_type_node().true_type;
                 let true_type = self.get_type_from_type_node(true_type_node);
-                d.resolved_inferred_true_type
-                    .set(Some(self.instantiate_type(true_type, d.combined_mapper.get())));
+                let true_type = self.instantiate_type(true_type, d.combined_mapper.get());
+                self.replace_cached_type(&d.resolved_inferred_true_type, true_type);
             } else {
-                d.resolved_inferred_true_type
-                    .set(Some(self.get_true_type_from_conditional_type(t)));
+                let true_type = self.get_true_type_from_conditional_type(t);
+                self.replace_cached_type(&d.resolved_inferred_true_type, true_type);
             }
         }
         d.resolved_inferred_true_type.get().unwrap()
@@ -2442,9 +2444,10 @@ impl Checker {
     fn is_reducible_intersection(&mut self, t: P<Type>) -> bool {
         let d = t.as_intersection_type();
         if d.unique_literal_filled_instantiation().is_none() {
-            d.set_unique_literal_filled_instantiation(Some(
-                self.instantiate_type(t, Some(self.unique_literal_mapper)),
-            ));
+            let filled = self.instantiate_type(t, Some(self.unique_literal_mapper));
+            let previous = d.unique_literal_filled_instantiation();
+            d.set_unique_literal_filled_instantiation(Some(filled));
+            self.note_replaced(previous, filled);
         }
         let instantiation = d.unique_literal_filled_instantiation().unwrap();
         self.get_reduced_type(instantiation) != instantiation
@@ -3327,7 +3330,7 @@ impl Checker {
             return cached;
         }
         let result = self.map_type(t, |c, t| Some(c.get_base_type_of_literal_type(t))).unwrap();
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         result
     }
 

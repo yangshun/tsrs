@@ -1936,7 +1936,8 @@ impl Checker {
             return narrowed_type;
         }
         let narrowed_type = self.get_narrowed_type_worker(t, candidate, assume_true, check_derived);
-        self.narrowed_types.insert(key, narrowed_type);
+        let previous = self.narrowed_types.insert(key, narrowed_type);
+        self.note_replaced(previous, narrowed_type);
         narrowed_type
     }
 
@@ -2687,7 +2688,7 @@ impl Checker {
         }
         // Evaluating the loop can cache this key re-entrantly: `for (;;) { p = p; while (u) {} p = has(p) && p; }`.
         let previous = self.flow_loop_cache.insert(key, result);
-        self.note_replaced_type(previous, result);
+        self.note_replaced(previous, result);
         flow_type_of(result)
     }
 
@@ -4384,7 +4385,8 @@ impl Checker {
             return result;
         }
         let result = self.get_assignment_reduced_type_worker(declared_type, assigned_type);
-        self.assignment_reduced_types.insert(key, result);
+        let previous = self.assignment_reduced_types.insert(key, result);
+        self.note_replaced(previous, result);
         result
     }
 

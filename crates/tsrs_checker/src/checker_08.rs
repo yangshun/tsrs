@@ -1354,7 +1354,7 @@ impl Checker {
                 Some(original_symbol),
                 None,
             );
-            self.cached_types.insert(key, result);
+            self.cache_type(key, result);
             return Some(result);
         }
         None
@@ -1409,7 +1409,7 @@ impl Checker {
             } else {
                 synthetic_type = t;
             }
-            self.cached_types.insert(key, synthetic_type);
+            self.cache_type(key, synthetic_type);
             return synthetic_type;
         }
         t
@@ -3932,7 +3932,7 @@ impl Checker {
             if constraint.is_none() {
                 constraint = Some(self.no_constraint_type);
             }
-            tp.constraint.set(constraint);
+            self.replace_cached_type(&tp.constraint, constraint.unwrap());
         }
         if tp.constraint.get() != Some(self.no_constraint_type) {
             return tp.constraint.get();

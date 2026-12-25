@@ -151,7 +151,9 @@ impl Checker {
         if result != t {
             // If the simplification is a union type that includes t, remove t from the type.
             result = self.remove_type(result, t);
-            self.cached_types.insert(key, result);
+            let previous = self.cached_types.insert(key, result);
+            // `t` stood in for the result until now.
+            self.note_replaced(previous.filter(|&previous| previous != t), result);
         }
         result
     }
@@ -292,7 +294,7 @@ impl Checker {
             return cached;
         }
         let result = self.get_simplified_conditional_type_worker(t, writing);
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         result
     }
 
@@ -410,7 +412,7 @@ impl Checker {
             (Some(true_type), _) => true_type,
             (None, Some(raw_true)) => {
                 let true_type = self.instantiate_type(raw_true, d.mapper.get());
-                d.resolved_true_type.set(Some(true_type));
+                self.replace_cached_type(&d.resolved_true_type, true_type);
                 true_type
             }
             (None, None) => self.get_true_type_from_conditional_type(t),
@@ -589,7 +591,7 @@ impl Checker {
                 false,
             );
         }
-        self.cached_types.insert(key, instantiated_base);
+        self.cache_type(key, instantiated_base);
         t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IdenticalBaseTypeExists);
         Some(instantiated_base)
     }
@@ -607,7 +609,8 @@ impl Checker {
                     .type_node()
                     .unwrap();
                 let from_node = self.get_type_from_type_node(type_node);
-                m.modifiers_type.set(Some(self.instantiate_type(from_node, m.mapper.get())));
+                let modifiers_type = self.instantiate_type(from_node, m.mapper.get());
+                self.replace_cached_type(&m.modifiers_type, modifiers_type);
             } else {
                 // Otherwise, get the declared constraint type, and if the constraint type is a type parameter,
                 // get the constraint of that type parameter. If the resulting type is an indexed type 'keyof T',
@@ -624,12 +627,13 @@ impl Checker {
                 if let Some(extended_constraint) =
                     extended_constraint.filter(|e| e.flags().intersects(TypeFlags::Index))
                 {
-                    m.modifiers_type.set(Some(self.instantiate_type(
+                    let modifiers_type = self.instantiate_type(
                         extended_constraint.as_index_type().target.get().unwrap(),
                         m.mapper.get(),
-                    )));
+                    );
+                    self.replace_cached_type(&m.modifiers_type, modifiers_type);
                 } else {
-                    m.modifiers_type.set(Some(self.unknown_type));
+                    self.replace_cached_type(&m.modifiers_type, self.unknown_type);
                 }
             }
         }
@@ -669,7 +673,7 @@ impl Checker {
                 | (t.object_flags_lazy()
                     & !(ObjectFlags::FreshLiteral | ObjectFlags::WeakTypeMemo)),
         );
-        self.cached_types.insert(key, regular);
+        self.cache_type(key, regular);
         regular
     }
 
@@ -1738,7 +1742,7 @@ impl Checker {
         let global_promise_type = self.get_global_promise_type();
         if Self::is_reference_to_type(Some(t), global_promise_type) {
             let result = self.get_type_arguments(t)[0];
-            self.cached_types.insert(key, result);
+            self.cache_type(key, result);
             return Some(result);
         }
         // primitives with a `{ then() }` won't be unwrapped/adopted.
@@ -1810,7 +1814,7 @@ impl Checker {
             .map(|&s| self.get_type_of_first_parameter_of_signature(s))
             .collect();
         let result = self.get_union_type_ex(&types, UnionReduction::Subtype, AliasArg::None, None);
-        self.cached_types.insert(key, result);
+        self.cache_type(key, result);
         Some(result)
     }
 

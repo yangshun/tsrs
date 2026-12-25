@@ -2300,7 +2300,8 @@ impl Checker {
         }));
         let result =
             self.get_union_type_ex(&types, UnionReduction::Literal, AliasArg::None, origin);
-        self.properties_types.insert(key, result);
+        let previous = self.properties_types.insert(key, result);
+        self.note_replaced(previous, result);
         result
     }
 
@@ -2478,7 +2479,7 @@ impl Checker {
             return index_type;
         }
         let index_type = self.new_index_type(t, index_flags & IndexFlags::StringsOnly);
-        self.cached_types.insert(key, index_type);
+        self.cache_type(key, index_type);
         index_type
     }
 

@@ -95,14 +95,14 @@ impl<K: Eq + Hash + Clone + 'static, V: Clone + 'static> GoMap<K, V> {
 
     /// Go `m[k] = v`. Creates the map if it is nil (Go would panic; faithful code always `make`s first).
     #[inline]
-    pub(crate) fn set(&self, key: K, value: V) {
+    pub(crate) fn set(&self, key: K, value: V) -> Option<V> {
         let m = if let Some(m) = self.for_write() {
             m
         } else {
             self.make();
             self.0.get().unwrap()
         };
-        m.borrow_mut().insert(key, value);
+        m.borrow_mut().insert(key, value)
     }
 
     #[inline]

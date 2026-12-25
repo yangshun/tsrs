@@ -214,7 +214,8 @@ impl Checker {
             // to a large union) and type relations may request it many times, such as once per constituent of a target
             // union.
             let constraint = self.compute_constraint_from_indexed_access(t);
-            d.resolved_constraint.set(Some(constraint.unwrap_or(self.no_constraint_type)));
+            let constraint = constraint.unwrap_or(self.no_constraint_type);
+            self.replace_cached_type(&d.resolved_constraint, constraint);
             self.log_window_constraint(WindowConstraint::IndexedAccess(t));
         }
         let resolved = d.resolved_constraint.get().unwrap();
@@ -293,12 +294,12 @@ impl Checker {
             let true_constraint = self.get_inferred_true_type_from_conditional_type(t);
             let false_constraint = self.get_false_type_from_conditional_type(t);
             if is_type_any(Some(true_constraint)) {
-                d.resolved_default_constraint.set(Some(false_constraint));
+                self.replace_cached_type(&d.resolved_default_constraint, false_constraint);
             } else if is_type_any(Some(false_constraint)) {
-                d.resolved_default_constraint.set(Some(true_constraint));
+                self.replace_cached_type(&d.resolved_default_constraint, true_constraint);
             } else {
                 let u = self.get_union_type(&[true_constraint, false_constraint]);
-                d.resolved_default_constraint.set(Some(u));
+                self.replace_cached_type(&d.resolved_default_constraint, u);
             }
         }
         d.resolved_default_constraint.get().unwrap()
@@ -353,12 +354,18 @@ impl Checker {
                     // SAFETY: made here for this one instantiation; kept if the result stored it.
                     unsafe { recycle_mapping(mapper, false) };
                     if !instantiated.flags().intersects(TypeFlags::Never) {
-                        d.resolved_constraint_of_distributive.set(Some(instantiated));
+                        self.replace_cached_type(
+                            &d.resolved_constraint_of_distributive,
+                            instantiated,
+                        );
                         return Some(instantiated);
                     }
                 }
             }
-            d.resolved_constraint_of_distributive.set(Some(self.no_constraint_type));
+            self.replace_cached_type(
+                &d.resolved_constraint_of_distributive,
+                self.no_constraint_type,
+            );
         }
         if d.resolved_constraint_of_distributive.get() != Some(self.no_constraint_type) {
             return d.resolved_constraint_of_distributive.get();

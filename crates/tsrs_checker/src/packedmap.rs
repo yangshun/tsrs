@@ -138,7 +138,7 @@ impl<K: PackedKey + 'static, V: Copy + 'static> GoPackedMap<K, V> {
     }
 
     /// Go `m[k] = v`. Creates the map if it is nil, as `GoMap::set` does.
-    pub(crate) fn set(&self, key: K, value: V) {
+    pub(crate) fn set(&self, key: K, value: V) -> Option<V> {
         let m = match self.0.get() {
             Some(m) if tsrs_core::sharedgraph::frozen(m.get()) => {
                 // Shared graph: this checker's copy of a frozen table.
@@ -152,7 +152,7 @@ impl<K: PackedKey + 'static, V: Copy + 'static> GoPackedMap<K, V> {
                 self.0.get().unwrap()
             }
         };
-        m.borrow_mut().insert(key, value);
+        m.borrow_mut().insert(key, value)
     }
 }
 

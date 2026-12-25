@@ -424,7 +424,8 @@ impl Checker {
         };
         let discriminated =
             self.discriminate_type_by_discriminable_items(contextual_type, &mut discriminator);
-        self.discriminated_contextual_types.insert(key, discriminated);
+        let previous = self.discriminated_contextual_types.insert(key, discriminated);
+        self.note_replaced(previous, discriminated);
         discriminated
     }
 

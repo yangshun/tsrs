@@ -731,7 +731,8 @@ impl Checker {
         }
         let result = self.clone_signature(signature);
         result.flags.set(result.flags.get() | call_chain_flags);
-        self.cached_signatures.insert(key, result);
+        let previous = self.cached_signatures.insert(key, result);
+        self.note_replaced(previous, result);
         result
     }
 
@@ -2774,7 +2775,7 @@ impl Checker {
                                 | ObjectFlags::NonInferrableType,
                         );
                         let previous = self.context_free_types.insert(node, return_only_type);
-                        self.note_replaced_type(previous, return_only_type);
+                        self.note_replaced(previous, return_only_type);
                         return return_only_type;
                     }
                 }
