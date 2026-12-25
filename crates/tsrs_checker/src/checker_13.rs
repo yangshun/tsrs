@@ -2517,6 +2517,7 @@ impl Checker {
     #[inline]
     pub(crate) fn steady_memo_clean(&self, mark: EffectMark) -> bool {
         self.member_tables_resolving == 0
+            && self.early_marked == 0
             && self.instantiation_count < 5_000_000
             && self.union_front_cache.impure == mark.impure
             && self.diagnostic_adds == mark.diagnostic_adds
