@@ -3920,7 +3920,7 @@ impl Checker {
             modifiers_type,
             TypeFlags::StringOrNumberLiteralOrUnique,
             false,
-            |c, t| {
+            |c, _, t| {
                 let target_mapper = target_type.mapper();
                 let type_parameter = c.get_type_parameter_from_mapped_type(target_type);
                 let mapper = append_type_mapping(target_mapper, type_parameter, t);
@@ -3936,15 +3936,15 @@ impl Checker {
         t: P<Type>,
         include: TypeFlags,
         strings_only: bool,
-        cb: impl FnMut(&mut Checker, P<Type>),
+        cb: impl FnMut(&mut Checker, Option<P<Symbol>>, P<Type>), // the property of a property's key type
     ) {
         let mut cb = cb;
         for prop in self.get_properties_of_type(t).iter().copied() {
             let key_type = self.get_literal_type_from_property(prop, include, false);
-            cb(self, key_type);
+            cb(self, Some(prop), key_type);
         }
         if t.flags().intersects(TypeFlags::Any) {
-            cb(self, self.string_type);
+            cb(self, None, self.string_type);
         } else {
             for info in self.get_index_infos_of_type(t) {
                 if !strings_only
@@ -3953,7 +3953,7 @@ impl Checker {
                         .flags()
                         .intersects(TypeFlags::String | TypeFlags::TemplateLiteral)
                 {
-                    cb(self, info.key_type());
+                    cb(self, None, info.key_type());
                 }
             }
         }

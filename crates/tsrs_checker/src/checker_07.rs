@@ -1042,7 +1042,8 @@ impl Checker {
             {
                 continue;
             }
-            if let Some(right_prop) = members.lookup(left_prop.name()) {
+            let key = HashedName::new(left_prop.name());
+            if let Some(right_prop) = members.lookup_hashed(key) {
                 let right_type = self.get_type_of_symbol(right_prop);
                 if right_prop.flags().intersects(SymbolFlags::Optional) {
                     let mut declarations = left_prop.declarations().to_vec();
@@ -1078,7 +1079,7 @@ impl Checker {
                 }
             } else {
                 let s = self.get_spread_symbol(left_prop, readonly);
-                members.set(left_prop.name(), s);
+                members.set_new(key, s);
             }
         }
         let spread_index_infos: Vec<P<IndexInfo>> = index_infos

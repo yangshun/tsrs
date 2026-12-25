@@ -2556,6 +2556,8 @@ impl Checker {
         let mut state = MappedTypeMembersState {
             t,
             members,
+            names_are_unique: false,
+            properties: None,
             index_infos: Vec::new(),
             type_parameter,
             name_type,
@@ -2564,44 +2566,61 @@ impl Checker {
             modifiers_type,
             template_modifiers,
             lazy,
-            modifiers_prop: None,
         };
         if Self::is_mapped_type_with_keyof_constraint_declaration(t) {
             // We have a { [P in keyof T]: X }
-            // tsrs: `for_each_mapped_type_property_key_type_and_index_signature_key_type`, which passes on the property
-            // of a key type too: looking its name up in the modifiers type finds it again.
-            let props = self.get_properties_of_type(modifiers_type);
-            members.reserve(props.len());
-            let lookup_finds_listed = self.lookup_finds_listed_properties(modifiers_type);
-            let epoch = self.members_reset_epoch;
-            for &prop in props {
-                let key_type = self.get_literal_type_from_property(prop, include, false);
-                state.modifiers_prop = (lookup_finds_listed
-                    && epoch == self.members_reset_epoch
-                    && key_type.flags().intersects(TypeFlags::StringLiteral)
-                    && literal_string_value(key_type) == prop.name())
-                .then_some(prop);
-                mapped_type_add_member_for_key_type(self, &mut state, key_type);
-            }
-            state.modifiers_prop = None;
-            if modifiers_type.flags().intersects(TypeFlags::Any) {
-                mapped_type_add_member_for_key_type(self, &mut state, self.string_type);
-            } else {
-                for info in self.get_index_infos_of_type(modifiers_type) {
-                    mapped_type_add_member_for_key_type(self, &mut state, info.key_type());
+            if name_type.is_none() {
+                let count = self.get_properties_of_type(modifiers_type).len();
+                members.reserve(count);
+                // Members made from the properties of an object type, which are sorted unless they come from a member
+                // layout, are in that order too.
+                state.names_are_unique = true;
+                if should_link_prop_declarations
+                    && modifiers_type.flags().intersects(TypeFlags::Object)
+                    && get_lazy_state(modifiers_type).is_none()
+                    && self.program.source_files_complete()
+                {
+                    state.properties = Some(Vec::with_capacity(count));
                 }
             }
+            let lookup_finds_listed = self.lookup_finds_listed_properties(modifiers_type);
+            let epoch = self.members_reset_epoch;
+            self.for_each_mapped_type_property_key_type_and_index_signature_key_type(
+                modifiers_type,
+                include,
+                false, /*stringsOnly*/
+                |c, prop, key_type| {
+                    let prop =
+                        prop.filter(|_| lookup_finds_listed && epoch == c.members_reset_epoch);
+                    mapped_type_add_member_for_key_type(c, &mut state, prop, key_type);
+                },
+            );
         } else {
             let lower_bound = self.get_lower_bound_of_key_type(constraint_type);
+            if name_type.is_none() && lower_bound.flags().intersects(TypeFlags::Union) {
+                members.reserve(lower_bound.types().len());
+            }
             for_each_type(self, lower_bound, |c, key_type| {
-                mapped_type_add_member_for_key_type(c, &mut state, key_type);
+                mapped_type_add_member_for_key_type(c, &mut state, None, key_type);
             });
         }
         let mut index_infos = std::mem::take(&mut state.index_infos);
         if let Some(lazy) = state.lazy.as_ref().filter(|lazy| lazy.index_infos_ready.get()) {
             index_infos = lazy.index_infos.get().to_vec();
         }
-        self.set_structured_type_members(t, Some(members), &[], &[], &index_infos);
+        if cfg!(debug_assertions)
+            && let Some(properties) = &state.properties
+        {
+            assert_eq!(*properties, self.get_named_members(Some(members)));
+        }
+        self.set_structured_type_members_and_properties(
+            t,
+            Some(members),
+            state.properties,
+            &[],
+            &[],
+            &index_infos,
+        );
         if let Some(timing) = self.census_end(census_span) {
             let n = members.len();
             if timing.incl_ns > crate::workcensus::slow_threshold_ns() {
@@ -2665,24 +2684,56 @@ impl Checker {
         self.append_index_info(&mut index_infos, index_info, true /*union*/)
     }
 
+    /// The property of the modifiers type for `key_type`. `source_prop` is a property of `modifiers_type` that a lookup
+    /// of its name finds: mostly the one that `key_type` was made from, which is then not looked up.
+    fn get_mapped_modifiers_property(
+        &mut self,
+        modifiers_type: P<Type>,
+        source_prop: Option<P<Symbol>>,
+        key_type: P<Type>,
+    ) -> Option<P<Symbol>> {
+        if !is_type_usable_as_property_name(key_type) {
+            return None;
+        }
+        let name = get_property_name_from_type(key_type);
+        if let Some(source_prop) = source_prop
+            && source_prop.name() == name
+        {
+            if cfg!(debug_assertions) {
+                assert_eq!(self.get_property_of_type(modifiers_type, &name), Some(source_prop));
+            }
+            return Some(source_prop);
+        }
+        self.get_property_of_type(modifiers_type, &name)
+    }
+
+    /// The `synthetic_origin` of a mapped type member. `new_mapped_type_member` only records it when it is not what a
+    /// lookup in the modifiers type finds again.
+    pub(crate) fn get_origin_of_mapped_symbol(&mut self, symbol: P<Symbol>) -> Option<P<Symbol>> {
+        if let Some(links) = self.mapped_symbol_links.try_get(symbol) {
+            return links.synthetic_origin.get();
+        }
+        if !symbol.check_flags().intersects(CheckFlags::Mapped) {
+            return None;
+        }
+        let links = self.value_symbol_links.get(symbol);
+        let mapped_type = links.containing_type()?;
+        let key_type = links.name_type()?;
+        let modifiers_type = self.get_modifiers_type_from_mapped_type(mapped_type);
+        let modifiers_type = self.get_apparent_type(modifiers_type);
+        self.get_mapped_modifiers_property(modifiers_type, None, key_type)
+    }
+
     fn new_mapped_type_member(
         &mut self,
         t: P<Type>,
-        modifiers_type: P<Type>,
         template_modifiers: MappedTypeModifiers,
         should_link_prop_declarations: bool,
+        modifiers_prop: Option<P<Symbol>>,
         key_type: P<Type>,
         prop_name_type: P<Type>,
         prop_name: &str,
-        known_modifiers_prop: Option<P<Symbol>>,
     ) -> P<Symbol> {
-        let modifiers_prop = match known_modifiers_prop {
-            Some(prop) => Some(prop),
-            None if is_type_usable_as_property_name(key_type) => {
-                self.get_property_of_type(modifiers_type, &get_property_name_from_type(key_type))
-            }
-            None => None,
-        };
         let is_optional = template_modifiers.intersects(MappedTypeModifiers::IncludeOptional)
             || !template_modifiers.intersects(MappedTypeModifiers::ExcludeOptional)
                 && modifiers_prop.is_some_and(|p| p.flags().intersects(SymbolFlags::Optional));
@@ -2718,13 +2769,17 @@ impl Checker {
         let value_links = self.value_symbol_links.get(prop);
         value_links.set_containing_type(Some(t));
         value_links.set_name_type(Some(prop_name_type));
-        let mapped_links = self.mapped_symbol_links.get(prop);
-        mapped_links.key_type.set(Some(key_type));
-        if let Some(modifiers_prop) = modifiers_prop {
-            mapped_links.synthetic_origin.set(Some(modifiers_prop));
-            if should_link_prop_declarations {
-                prop.set_declarations_static(modifiers_prop.declarations());
-            }
+        // Nearly every member has its name type as its key type and a property of the modifiers type as its origin: such a
+        // member gets no record (`get_type_of_mapped_symbol`, `get_origin_of_mapped_symbol`).
+        if key_type != prop_name_type || modifiers_prop.is_none() {
+            let mapped_links = self.mapped_symbol_links.get(prop);
+            mapped_links.key_type.set(Some(key_type));
+            mapped_links.synthetic_origin.set(modifiers_prop);
+        }
+        if let Some(modifiers_prop) = modifiers_prop
+            && should_link_prop_declarations
+        {
+            prop.set_declarations_static(modifiers_prop.declarations());
         }
         prop
     }
@@ -2901,15 +2956,16 @@ impl Checker {
             let key = self.string_literal_types.get(name).filter(|key| keys.types().contains(key));
             let member = key.map(|key| {
                 self.lazy_member_stats.mapped_members_created += 1;
+                let modifiers_prop =
+                    self.get_mapped_modifiers_property(lazy.modifiers_type, None, key);
                 self.new_mapped_type_member(
                     t,
-                    lazy.modifiers_type,
                     lazy.template_modifiers,
                     lazy.should_link_prop_declarations,
+                    modifiers_prop,
                     key,
                     key,
                     name,
-                    None,
                 )
             });
             if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
@@ -2943,15 +2999,16 @@ impl Checker {
                 return None;
             }
             self.lazy_member_stats.mapped_members_created += 1;
+            let modifiers_prop =
+                self.get_mapped_modifiers_property(lazy.modifiers_type, None, key_type);
             member = Some(self.new_mapped_type_member(
                 t,
-                lazy.modifiers_type,
                 lazy.template_modifiers,
                 lazy.should_link_prop_declarations,
+                modifiers_prop,
                 key_type,
                 key_type,
                 name,
-                None,
             ));
         }
         lazy.members.borrow_mut().insert(name.to_string(), member);
@@ -3121,6 +3178,10 @@ fn is_named_by_keyof(p: P<Symbol>) -> bool {
 struct MappedTypeMembersState {
     t: P<Type>,
     members: P<SymbolTable>,
+    /// Every member so far has the name of its property of the modifiers type, whose names are unique.
+    names_are_unique: bool,
+    /// The members, when they are known to be in the order of `get_named_members`.
+    properties: Option<Vec<P<Symbol>>>,
     index_infos: Vec<P<IndexInfo>>,
     type_parameter: P<Type>,
     name_type: Option<P<Type>>,
@@ -3129,13 +3190,12 @@ struct MappedTypeMembersState {
     modifiers_type: P<Type>,
     template_modifiers: MappedTypeModifiers,
     lazy: Option<std::rc::Rc<LazyMappedTable>>,
-    /// The property of `modifiers_type` that the key type added now names, if that is known without looking it up.
-    modifiers_prop: Option<P<Symbol>>,
 }
 
 fn mapped_type_add_member_for_key_type_worker(
     c: &mut Checker,
     st: &mut MappedTypeMembersState,
+    source_prop: Option<P<Symbol>>,
     key_type: P<Type>,
     prop_name_type: P<Type>,
 ) {
@@ -3144,35 +3204,51 @@ fn mapped_type_add_member_for_key_type_worker(
     // Otherwise, for type string create a string index signature.
     if is_type_usable_as_property_name(prop_name_type) {
         let prop_name = get_property_name_from_type(prop_name_type);
+        // (The key type of a property with a union as its name type, of enum members with one value, has several names.)
+        if key_type != prop_name_type || source_prop.is_none_or(|prop| prop.name() != prop_name) {
+            st.names_are_unique = false;
+            st.properties = None;
+        }
+        let key = HashedName::new(&prop_name);
+        let existing_prop = if st.names_are_unique { None } else { st.members.lookup_hashed(key) };
         // String enum members from separate enums with identical values
         // are distinct types with the same property name. Make the resulting
         // property symbol's name type be the union of those enum member types.
-        if let Some(existing_prop) = st.members.lookup(&prop_name) {
+        if let Some(existing_prop) = existing_prop {
             let value_links = c.value_symbol_links.get(existing_prop);
+            let existing_key_type = c.get_key_type_of_mapped_symbol(existing_prop);
+            let origin = c.get_origin_of_mapped_symbol(existing_prop);
             let name_type = c.get_union_type(&[value_links.name_type().unwrap(), prop_name_type]);
             value_links.set_name_type(Some(name_type));
             let mapped_links = c.mapped_symbol_links.get(existing_prop);
-            let key_type_union =
-                c.get_union_type(&[mapped_links.key_type.get().unwrap(), key_type]);
+            mapped_links.synthetic_origin.set(origin);
+            let key_type_union = c.get_union_type(&[existing_key_type, key_type]);
             mapped_links.key_type.set(Some(key_type_union));
         } else if let Some(member) = st
             .lazy
             .as_ref()
             .and_then(|lazy| lazy.members.borrow().get(&*prop_name).copied().flatten())
         {
-            st.members.set(member.name(), member);
+            st.members.set_new(key, member);
+            if let Some(properties) = &mut st.properties {
+                properties.push(member);
+            }
         } else {
+            let modifiers_prop =
+                c.get_mapped_modifiers_property(st.modifiers_type, source_prop, key_type);
             let prop = c.new_mapped_type_member(
                 t,
-                st.modifiers_type,
                 st.template_modifiers,
                 st.should_link_prop_declarations,
+                modifiers_prop,
                 key_type,
                 prop_name_type,
                 &prop_name,
-                st.modifiers_prop,
             );
-            st.members.set(prop.name(), prop);
+            st.members.set_new(key, prop);
+            if let Some(properties) = &mut st.properties {
+                properties.push(prop);
+            }
         }
     } else if st.lazy.as_ref().is_none_or(|lazy| !lazy.index_infos_ready.get()) {
         let index_infos = std::mem::take(&mut st.index_infos);
@@ -3192,6 +3268,7 @@ fn mapped_type_add_member_for_key_type_worker(
 fn mapped_type_add_member_for_key_type(
     c: &mut Checker,
     st: &mut MappedTypeMembersState,
+    source_prop: Option<P<Symbol>>,
     key_type: P<Type>,
 ) {
     let mut prop_name_type = key_type;
@@ -3203,11 +3280,21 @@ fn mapped_type_add_member_for_key_type(
         unsafe { recycle_mapping(mapper, true) };
     }
     for_each_type(c, prop_name_type, |c, t| {
-        mapped_type_add_member_for_key_type_worker(c, st, key_type, t);
+        mapped_type_add_member_for_key_type_worker(c, st, source_prop, key_type, t);
     });
 }
 
 impl Checker {
+    /// The `key_type` of a mapped type member, which is its name type unless it has a record.
+    #[inline]
+    fn get_key_type_of_mapped_symbol(&self, symbol: P<Symbol>) -> P<Type> {
+        self.mapped_symbol_links
+            .try_get(symbol)
+            .and_then(|links| links.key_type.get())
+            .or_else(|| self.value_symbol_links.try_get(symbol)?.name_type())
+            .unwrap()
+    }
+
     // checker.go:21325
     #[inline(never)] // out of get_type_of_symbol, which then needs no frame for its common cases
     pub(crate) fn get_type_of_mapped_symbol(&mut self, symbol: P<Symbol>) -> P<Type> {
@@ -3261,7 +3348,7 @@ impl Checker {
                 mapped_type.as_mapped_type().target.get().unwrap_or(mapped_type),
             );
             let type_parameter = self.get_type_parameter_from_mapped_type(mapped_type);
-            let key_type = self.mapped_symbol_links.get(symbol).key_type.get().unwrap();
+            let key_type = self.get_key_type_of_mapped_symbol(symbol);
             let mapper = append_type_mapping(
                 mapped_type.as_mapped_type().mapper.get(),
                 type_parameter,

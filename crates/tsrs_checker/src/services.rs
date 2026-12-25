@@ -541,11 +541,8 @@ impl Checker {
                     return vec![left_spread, right_spread.unwrap()];
                 }
             }
-            if self.mapped_symbol_links.has(symbol) {
-                let synthetic_origin = self.mapped_symbol_links.get(symbol).synthetic_origin.get();
-                if let Some(synthetic_origin) = synthetic_origin {
-                    return vec![synthetic_origin];
-                }
+            if let Some(synthetic_origin) = self.get_origin_of_mapped_symbol(symbol) {
+                return vec![synthetic_origin];
             }
             let target = self.try_get_target(symbol);
             if let Some(target) = target {

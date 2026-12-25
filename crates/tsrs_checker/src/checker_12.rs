@@ -2800,6 +2800,26 @@ impl Checker {
         construct_signatures: &[P<Signature>],
         index_infos: &[P<IndexInfo>],
     ) {
+        self.set_structured_type_members_and_properties(
+            t,
+            members,
+            None,
+            call_signatures,
+            construct_signatures,
+            index_infos,
+        );
+    }
+
+    /// `set_structured_type_members`, with `get_named_members(members)` if it is at hand.
+    pub(crate) fn set_structured_type_members_and_properties(
+        &mut self,
+        t: P<Type>,
+        members: Option<P<SymbolTable>>,
+        properties: Option<Vec<P<Symbol>>>,
+        call_signatures: &[P<Signature>],
+        construct_signatures: &[P<Signature>],
+        index_infos: &[P<IndexInfo>],
+    ) {
         // A type may set its members more than once (empty while they are computed, then the real ones): drop what
         // isWeakType memoized in between. The memo lives on object types only; a union keeps `NonNullableUnion` and
         // an intersection its `ShouldNormalize` memo in the same bits.
@@ -2810,7 +2830,8 @@ impl Checker {
         t.object_flags.set(object_flags);
         let data = t.as_structured_type();
         data.set_members(members);
-        let properties = self.get_named_members(members);
+        // After the members are set: this resolves aliases, which can ask for them.
+        let properties = properties.unwrap_or_else(|| self.get_named_members(members));
         data.set_properties(alloc_vec(properties));
         if call_signatures.is_empty() {
             if construct_signatures.is_empty() {

@@ -1017,6 +1017,28 @@ impl SymbolMap {
         }
     }
 
+    /// `insert` of a key the table does not have (`hash` = `hash_name(name)`).
+    fn insert_new(&mut self, name: &'static str, hash: u32, symbol: P<Symbol>) {
+        debug_assert!(self.position_hashed(name, hash).is_none());
+        let table = std::ptr::from_ref(self) as usize;
+        let i = self.entries.len();
+        if i == self.entries.capacity() && i >= 8 {
+            self.entries.reserve_exact(i / 2);
+        } else if i == self.entries.capacity() && i < 2 {
+            self.entries.reserve_exact(1);
+        }
+        self.entries.push(SymbolMapEntry::new(name, symbol, KeyPrint::of(name, hash), table));
+        self.extra.add_to_filter(hash);
+        if let Some(index) = self.extra.get_mut() {
+            let entries = &self.entries;
+            index.insert_unique(index_hash(hash), i as u32, |&m| {
+                index_hash(hash_name(entries[m as usize].key()))
+            });
+        } else if self.entries.len() > SYMBOL_TABLE_LINEAR_MAX {
+            self.build_index();
+        }
+    }
+
     fn reserve(&mut self, additional: usize) {
         if additional == 0 {
             return;
@@ -1267,6 +1289,15 @@ impl SymbolTable {
     #[inline]
     pub fn set(&self, name: &'static str, symbol: P<Symbol>) {
         self.0.borrow_mut().insert(name, symbol);
+    }
+
+    /// `set` of `symbol` under its own name, hashed beforehand (`key.name` has the same text), when the table does not
+    /// have the name: without searching for it.
+    #[inline]
+    pub fn set_new(&self, key: HashedName<'_>, symbol: P<Symbol>) {
+        let name = symbol.name();
+        debug_assert_eq!(name, key.name);
+        self.0.borrow_mut().insert_new(name, key.hash, symbol);
     }
 
     pub fn delete(&self, name: &str) {

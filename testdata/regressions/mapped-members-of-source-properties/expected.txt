@@ -1,0 +1,43 @@
+a.ts(16,24): error TS2339: Property 'x' does not exist on type 'Key<Id<Dup>>'.
+a.ts(17,7): error TS2322: Type 'E1' is not assignable to type 'number'.
+a.ts(18,7): error TS2322: Type 'Key<Id<Dup>>' is not assignable to type '{ y: E1.B; } & { x: E2; }'.
+  Property 'x' is missing in type 'Key<Id<Dup>>' but required in type '{ x: E2; }'.
+a.ts(24,7): error TS2322: Type 'Flip<Names>' is not assignable to type 'string'.
+a.ts(25,7): error TS2322: Type 'string | undefined' is not assignable to type 'number'.
+  Type 'undefined' is not assignable to type 'number'.
+a.ts(26,7): error TS2322: Type 'string | undefined' is not assignable to type 'number'.
+  Type 'undefined' is not assignable to type 'number'.
+a.ts(27,7): error TS2322: Type 'number | undefined' is not assignable to type 'number'.
+  Type 'undefined' is not assignable to type 'number'.
+a.ts(28,7): error TS2322: Type 'number | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+a.ts(29,7): error TS2322: Type 'number | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+a.ts(30,7): error TS2322: Type 'number | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+a.ts(32,8): error TS2540: Cannot assign to '"a b"' because it is a read-only property.
+a.ts(33,7): error TS2322: Type 'number' is not assignable to type 'string'.
+a.ts(38,3): error TS2339: Property 'p' does not exist on type 'Id<C>'.
+a.ts(39,3): error TS2339: Property 'q' does not exist on type 'Id<C>'.
+a.ts(40,3): error TS2540: Cannot assign to 'r' because it is a read-only property.
+a.ts(41,7): error TS2322: Type 'number | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+a.ts(42,7): error TS2741: Property 'p' is missing in type 'Id<C>' but required in type '{ p: 1; }'.
+a.ts(46,3): error TS2339: Property 'a' does not exist on type '{ b: "b"; }'.
+a.ts(49,7): error TS2322: Type 'Id<{ z: 1; y?: 2 | undefined; } & { x: 3; y?: 4 | undefined; } & { [k: string]: unknown; }>' is not assignable to type 'string'.
+a.ts(50,7): error TS2322: Type 'undefined' is not assignable to type 'string'.
+a.ts(51,7): error TS2322: Type 'unknown' is not assignable to type 'boolean'.
+a.ts(56,7): error TS2322: Type 'string' is not assignable to type 'number'.
+  Type 'string' is not assignable to type 'number'.
+a.ts(57,7): error TS2322: Type 'string' is not assignable to type 'number'.
+a.ts(61,7): error TS2322: Type 'Pick<{ a?: 1 | undefined; readonly b: 2; c: 3; }, "a" | "b" | "c">' is not assignable to type 'string'.
+a.ts(62,8): error TS2540: Cannot assign to 'b' because it is a read-only property.
+a.ts(64,7): error TS2322: Type 'Record<"one" | "two" | 3, boolean>' is not assignable to type 'string'.
+a.ts(65,7): error TS2322: Type 'boolean' is not assignable to type 'string'.
+a.ts(70,7): error TS2739: Type '{}' is missing the following properties from type 'Id<Derived>': b1, d1, b2, d2
+a.ts(71,7): error TS2739: Type '{ d1: 3; d2: 4; }' is missing the following properties from type 'Id<Derived>': b1, b2
+a.ts(72,7): error TS2322: Type 'Id<Id<Derived>>' is not assignable to type 'string'.
+a.ts(79,9): error TS2322: Type 'string' is not assignable to type 'number'.
+a.ts(81,9): error TS2322: Type 'number' is not assignable to type 'string'.
+a.ts(85,3): error TS2775: Assertions require every name in the call target to be declared with an explicit type annotation.
+b.ts(3,1): error TS2308: Module "./c" has already exported a member named 'Shared'. Consider explicitly re-exporting to resolve the ambiguity.

@@ -2733,7 +2733,7 @@ impl Checker {
                 modifiers_type,
                 TypeFlags::StringOrNumberLiteralOrUnique,
                 index_flags.intersects(IndexFlags::StringsOnly),
-                |c, key_type| {
+                |c, _, key_type| {
                     add_member_for_key_type(
                         c,
                         &mut key_types,
