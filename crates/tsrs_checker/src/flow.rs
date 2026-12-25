@@ -751,6 +751,42 @@ struct ReachabilityWalk {
     unreachable: FxHashSet<(P<FlowNode>, Vec<P<FlowReduceLabelData>>)>,
 }
 
+/// tsrs-only: flow nodes that `isReachableFlowNode` found reachable. Go keeps the answers for shared nodes and the last
+/// one asked for. A file's top-level statements ask in order, each one step from the one before, but checking a function
+/// body between two of them replaces the last answer, and the next statement walks the whole file above it again: the
+/// time was quadratic in the number of statements. A reachable node stays reachable: the walk's answers for calls and
+/// `switch` statements are cached by then.
+#[derive(Default)]
+pub struct ReachableFlowNodes {
+    /// Direct-mapped; allocated by the first store.
+    slots: Vec<Option<P<FlowNode>>>,
+}
+
+impl ReachableFlowNodes {
+    const BITS: u32 = 10;
+
+    #[inline]
+    fn index(flow: P<FlowNode>) -> usize {
+        ((flow.key() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - Self::BITS)) as usize
+    }
+
+    #[inline]
+    fn contains(&self, flow: P<FlowNode>) -> bool {
+        self.slots.get(Self::index(flow)) == Some(&Some(flow))
+    }
+
+    fn add(&mut self, flow: P<FlowNode>) {
+        if self.slots.is_empty() {
+            self.slots.resize(1 << Self::BITS, None);
+        }
+        self.slots[Self::index(flow)] = Some(flow);
+    }
+
+    fn clear(&mut self) {
+        self.slots.clear();
+    }
+}
+
 impl ReachabilityWalk {
     /// Counts a visit to a shared node under a reduce label. Nearly every walk ends within a few, which cost less to
     /// repeat than to keep.
@@ -3865,7 +3901,10 @@ impl Checker {
             {
                 signature = Some(self.unknown_signature);
             }
-            effects_signature.set(signature);
+            if effects_signature.replace(signature).is_some_and(|inner| Some(inner) != signature) {
+                // A re-entrant call cached another answer first; what was computed from it is stale.
+                self.reachable_flow_nodes.clear();
+            }
         }
         if signature == Some(self.unknown_signature) {
             return None;
@@ -4516,6 +4555,8 @@ impl Checker {
         self.flow_memo.last_reachable_by_chance = walk.by_chance;
         if walk.by_chance {
             self.flow_memo.taint(0);
+        } else if result {
+            self.reachable_flow_nodes.add(flow);
         }
         result
     }
@@ -4537,6 +4578,9 @@ impl Checker {
                 walk.by_chance |=
                     reduce_labels.is_some() || self.flow_memo.last_reachable_by_chance;
                 return self.last_flow_node_reachable;
+            }
+            if reduce_labels.is_none() && self.reachable_flow_nodes.contains(flow) {
+                return true;
             }
             let flags = flow.flags();
             if flags.intersects(FlowFlags::Shared) {

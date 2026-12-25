@@ -1,0 +1,8 @@
+main.ts(12,33): error TS7027: Unreachable code detected.
+main.ts(15,3): error TS7027: Unreachable code detected.
+main.ts(18,52): error TS7027: Unreachable code detected.
+main.ts(21,3): error TS7027: Unreachable code detected.
+main.ts(25,3): error TS7027: Unreachable code detected.
+main.ts(27,17): error TS7030: Not all code paths return a value.
+main.ts(28,35): error TS7030: Not all code paths return a value.
+main.ts(33,1): error TS7027: Unreachable code detected.
