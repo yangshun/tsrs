@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"noEmit":true,"target":"es2022","types":[],"skipLibCheck":true},"files":["pick.ts","argument.ts","merged.ts","three.ts","generic.ts","readonly.ts","required.ts","alias.ts","lookup.ts","weak.ts","missing.ts"]}

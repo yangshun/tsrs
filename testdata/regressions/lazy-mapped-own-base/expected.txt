@@ -1,0 +1,17 @@
+missing.ts(2,11): error TS2741: Property 'x' is missing in type 'I1' but required in type 'Required<Partial<Pick<I1, "x">>>'.
+missing.ts(2,48): error TS2344: Type '"x"' does not satisfy the constraint '"own"'.
+missing.ts(3,36): error TS2344: Type '"x"' does not satisfy the constraint '"own"'.
+missing.ts(4,7): error TS2322: Type 'Required<Partial<Pick<I1, "x">>>' is not assignable to type 'never'.
+missing.ts(5,7): error TS2322: Type '"x"' is not assignable to type 'never'.
+missing.ts(6,7): error TS2322: Type 'unknown' is not assignable to type 'never'.
+missing.ts(7,7): error TS2322: Type 'any' is not assignable to type 'never'.
+missing.ts(7,32): error TS2339: Property 'x' does not exist on type 'I1'.
+missing.ts(8,7): error TS2322: Type '{ z: number; x: unknown; }' is not assignable to type 'never'.
+missing.ts(9,7): error TS2741: Property 'x' is missing in type '{}' but required in type 'Required<Partial<Pick<I1, "x">>>'.
+missing.ts(10,11): error TS2559: Type 'I2' has no properties in common with type 'Readonly<Partial<Pick<I2, "x">>>'.
+missing.ts(10,48): error TS2344: Type '"x"' does not satisfy the constraint '"own"'.
+missing.ts(11,37): error TS2344: Type '"x"' does not satisfy the constraint '"own"'.
+missing.ts(11,48): error TS2353: Object literal may only specify known properties, and 'y' does not exist in type 'Readonly<Partial<Pick<I2, "x">>>'.
+missing.ts(12,7): error TS2322: Type 'unknown' is not assignable to type 'never'.
+missing.ts(12,55): error TS2344: Type '"x"' does not satisfy the constraint '"own"'.
+weak.ts(6,4): error TS2559: Type '{ other: 1; }' has no properties in common with type 'Partial<Pick<I2, "own">>'.

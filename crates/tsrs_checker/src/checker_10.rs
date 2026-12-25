@@ -2525,14 +2525,18 @@ impl Checker {
 
     // checker.go:21235
     pub(crate) fn resolve_mapped_type_members(&mut self, t: P<Type>) {
+        // Resolve upfront such that recursive references see an empty object type.
+        self.set_structured_type_members(t, None, &[], &[], &[]);
+        if let Some(open) = self.open_mapped_types.iter_mut().find(|open| open.t == t) {
+            open.members_requested = true;
+            return;
+        }
         let census_span = self.census_begin(crate::workcensus::Cat::MappedResolve, || {
             crate::workcensus::CKey::OptNode(
                 t.as_mapped_type().target.get().unwrap_or(t).as_mapped_type().declaration.get(),
             )
         });
         let members = SymbolTable::new();
-        // Resolve upfront such that recursive references see an empty object type.
-        self.set_structured_type_members(t, None, &[], &[], &[]);
         // In { [P in K]: T }, we refer to P as the type parameter type, K as the constraint type,
         // and T as the template type.
         let type_parameter = self.get_type_parameter_from_mapped_type(t);
@@ -2788,8 +2792,7 @@ impl Checker {
 // Mapped types { [P in keyof T]: X } where T is an object type, and { [P in K]: X } where K is a union of string literals
 // (tsrs-only: `Pick`), get a lazy table that creates members and index infos as they are asked for, the way
 // resolveMappedTypeMembers would. T cannot be an intersection or a union: looking a name up in one resolves the types of
-// the properties it combines, which can come back to the mapped type and ask for all its members. Go has given it an
-// empty member table by then; here the members would be created a second time, inside the first.
+// the properties it combines, which often come back to the mapped type (`OpenMappedType`).
 pub struct LazyMappedTable {
     type_parameter: P<Type>,
     modifiers_type: P<Type>,
@@ -2798,16 +2801,19 @@ pub struct LazyMappedTable {
     members: RefCell<FxHashMap<String, Option<P<Symbol>>>>,
     index_infos: Cell<&'static [P<IndexInfo>]>,
     index_infos_ready: Cell<bool>,
-    resolving: Cell<bool>,
     /// `{ [P in K]: X }` with K a union of string literals (`Pick`): K. None for `{ [P in keyof T]: X }`.
     keys: Option<P<Type>>,
     /// The answer of `lazy_mapped_type_names`, once it has one.
     names: Cell<Option<&'static [P<Symbol>]>>,
     /// `names` are from below another mapped type, which can have changed the modifiers.
     names_from_below: Cell<bool>,
-    /// A question about the type that is mapped over is being answered. In `T extends Validator<T>`, with
-    /// `type Validator<T> = { [K in keyof T]: X }`, that type is `Validator<T>` again.
-    asking_below: Cell<bool>,
+}
+
+/// A mapped type whose lazy table is being made or asked (`Checker::with_mapped_type_open`).
+pub struct OpenMappedType {
+    t: P<Type>,
+    /// Something asked for its members meanwhile, and saw none.
+    members_requested: bool,
 }
 
 /// The fewest keys that make a lazy table of a `Pick`-like type worth it.
@@ -2825,11 +2831,9 @@ impl Clone for LazyMappedTable {
             members: RefCell::new(unsafe { self.members.try_borrow_unguarded() }.unwrap().clone()),
             index_infos: Cell::new(self.index_infos.get()),
             index_infos_ready: Cell::new(self.index_infos_ready.get()),
-            resolving: Cell::new(self.resolving.get()),
             keys: self.keys,
             names: Cell::new(self.names.get()),
             names_from_below: Cell::new(self.names_from_below.get()),
-            asking_below: Cell::new(self.asking_below.get()),
         }
     }
 }
@@ -2843,10 +2847,31 @@ impl Checker {
         if !self.lazy_members
             || t.object_flags_lazy() & (ObjectFlags::Mapped | ObjectFlags::MembersResolved)
                 != ObjectFlags::Mapped
+            || self.open_mapped_types.iter().any(|open| open.t == t)
         {
             return None;
         }
         self.get_lazy_mapped_table_worker(t)
+    }
+
+    /// Runs `work`, which is a part of resolving the members of the mapped type `t`: making its lazy table, or asking the
+    /// type that it maps over for a member. That can come back to `t`, as with `interface I extends Partial<Pick<I, "a">>`:
+    /// `Pick<I, "a">` resolves `I`, which lists the members of its base. In Go, where the first question about `t` creates all
+    /// its members, `t` has an empty member table until they are made. So it is open here meanwhile: it has no lazy table, and
+    /// `resolve_mapped_type_members` gives it an empty member table. After `work` its members are again to be made, one by one
+    /// or all.
+    fn with_mapped_type_open<R>(&mut self, t: P<Type>, work: impl FnOnce(&mut Self) -> R) -> R {
+        self.members_resolving += 1;
+        self.members_in_progress.push(t);
+        self.open_mapped_types.push(OpenMappedType { t, members_requested: false });
+        let result = work(self);
+        let members_requested = self.open_mapped_types.pop().unwrap().members_requested;
+        if members_requested {
+            t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::MembersResolved);
+        }
+        self.members_in_progress.pop();
+        self.end_members_resolving();
+        result
     }
 
     #[inline(never)]
@@ -2860,8 +2885,15 @@ impl Checker {
             self.lazy_mapped_tables.insert(t, Rc::clone(&copy));
             return Some(copy);
         }
-        let is_keyof = Self::is_mapped_type_with_keyof_constraint_declaration(t);
         self.note_layout_part_resolution(t);
+        let lazy = Rc::new(self.with_mapped_type_open(t, |c| c.new_lazy_mapped_table(t))?);
+        self.lazy_mapped_tables.insert(t, Rc::clone(&lazy));
+        self.lazy_member_stats.mapped_tables_created += 1;
+        Some(lazy)
+    }
+
+    fn new_lazy_mapped_table(&mut self, t: P<Type>) -> Option<LazyMappedTable> {
+        let is_keyof = Self::is_mapped_type_with_keyof_constraint_declaration(t);
         // The same steps as resolveMappedTypeMembers before it creates members.
         let type_parameter = self.get_type_parameter_from_mapped_type(t);
         let constraint_type = self.get_constraint_type_from_mapped_type(t);
@@ -2890,20 +2922,15 @@ impl Checker {
         let modifiers_type = self.get_apparent_type(modifiers_type_of_mapped);
         if !(modifiers_type.flags().intersects(TypeFlags::Object)
             || keys.is_some() && modifiers_type == self.unknown_type)
-            || t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
         {
             #[cfg(feature = "site-counts")]
             crate::sitecount::hit(
                 "mapped-table-refused",
-                if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
-                    "resolved-meanwhile"
-                } else {
-                    type_kind_label(modifiers_type.flags(), modifiers_type.object_flags_lazy())
-                },
+                type_kind_label(modifiers_type.flags(), modifiers_type.object_flags_lazy()),
             );
             return None;
         }
-        let lazy = std::rc::Rc::new(LazyMappedTable {
+        Some(LazyMappedTable {
             type_parameter,
             modifiers_type,
             template_modifiers: get_mapped_type_modifiers(t),
@@ -2911,15 +2938,10 @@ impl Checker {
             members: RefCell::new(FxHashMap::default()),
             index_infos: Cell::new(&[]),
             index_infos_ready: Cell::new(false),
-            resolving: Cell::new(false),
             keys,
             names: Cell::new(None),
             names_from_below: Cell::new(false),
-            asking_below: Cell::new(false),
-        });
-        self.lazy_mapped_tables.insert(t, Rc::clone(&lazy));
-        self.lazy_member_stats.mapped_tables_created += 1;
-        Some(lazy)
+        })
     }
 
     // Go returns (member, ok); None here is !ok.
@@ -2938,14 +2960,8 @@ impl Checker {
             self.lazy_member_stats.mapped_member_lookups += 1;
             return Some(existing);
         }
-        // Recursive lookups see no member, as they would while resolveMappedTypeMembers runs, which counts as a member
-        // resolution here too.
-        lazy.members.borrow_mut().insert(name.to_string(), None);
         self.note_layout_part_resolution(t);
-        self.members_resolving += 1;
-        let member = self.create_lazy_mapped_type_member(t, lazy, name);
-        self.end_members_resolving();
-        member
+        self.with_mapped_type_open(t, |c| c.create_lazy_mapped_type_member(t, lazy, name))
     }
 
     #[expect(
@@ -2974,17 +2990,11 @@ impl Checker {
                     name,
                 )
             });
-            if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
-                return Some(self.get_member(t, name));
-            }
             lazy.members.borrow_mut().insert(name.to_string(), member);
             self.lazy_member_stats.mapped_member_lookups += 1;
             return Some(member);
         }
         let modifiers_prop = self.get_member_of_structured_type(lazy.modifiers_type, name);
-        if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
-            return Some(self.get_member(t, name));
-        }
         let mut member = None;
         if let Some(modifiers_prop) = modifiers_prop
             && self.is_named_member(modifiers_prop, name)
@@ -2997,7 +3007,6 @@ impl Checker {
             if !is_type_usable_as_property_name(key_type)
                 || get_property_name_from_type(key_type) != name
             {
-                lazy.members.borrow_mut().remove(name);
                 return None;
             }
             self.lazy_member_stats.mapped_members_created += 1;
@@ -3027,41 +3036,28 @@ impl Checker {
             return &[];
         }
         if !lazy.index_infos_ready.get() {
-            if lazy.resolving.get() {
-                // Recursive requests see no index infos, as they would while resolveMappedTypeMembers runs.
-                return &[];
-            }
-            lazy.resolving.set(true);
             self.note_layout_part_resolution(t);
-            self.members_resolving += 1;
             // Resolving the template can reach this type again (through an alias that refers back to it).
-            // resolveMappedTypeMembers does it after setting empty members, so it is done here under the guard,
-            // not when the table is created, where each recursive lookup would start over.
-            let template_type = self
-                .get_template_type_from_mapped_type(t.as_mapped_type().target.get().unwrap_or(t));
-            let mut index_infos: Vec<P<IndexInfo>> = Vec::new();
-            index_infos = self.get_index_infos_of_type(lazy.modifiers_type).iter().fold(
-                index_infos,
-                |mut index_infos, info| {
-                    index_infos = self.append_mapped_type_index_info(
-                        index_infos,
-                        t,
-                        lazy.modifiers_type,
-                        lazy.type_parameter,
-                        template_type,
-                        lazy.template_modifiers,
-                        info.key_type(),
-                        info.key_type(),
-                    );
-
-                    index_infos
-                },
-            );
-            lazy.resolving.set(false);
-            self.end_members_resolving();
-            if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
-                return t.as_structured_type().index_infos();
-            }
+            let index_infos = self.with_mapped_type_open(t, |c| {
+                let template_type = c.get_template_type_from_mapped_type(
+                    t.as_mapped_type().target.get().unwrap_or(t),
+                );
+                c.get_index_infos_of_type(lazy.modifiers_type).iter().fold(
+                    Vec::new(),
+                    |index_infos, info| {
+                        c.append_mapped_type_index_info(
+                            index_infos,
+                            t,
+                            lazy.modifiers_type,
+                            lazy.type_parameter,
+                            template_type,
+                            lazy.template_modifiers,
+                            info.key_type(),
+                            info.key_type(),
+                        )
+                    },
+                )
+            });
             self.lazy_member_stats.mapped_index_info_queries += 1;
             lazy.index_infos.set(alloc_vec(index_infos));
             lazy.index_infos_ready.set(true);
@@ -3076,24 +3072,34 @@ impl Checker {
     /// a name that is not one of them.
     pub(crate) fn lazy_mapped_type_names(&mut self, t: P<Type>) -> Option<&'static [P<Symbol>]> {
         let lazy = self.get_lazy_mapped_table(t)?;
+        if lazy.names.get().is_none() && self.members_resolving != 0 {
+            return None;
+        }
+        self.get_lazy_mapped_type_names(t, &lazy)
+    }
+
+    fn get_lazy_mapped_type_names(
+        &mut self,
+        t: P<Type>,
+        lazy: &LazyMappedTable,
+    ) -> Option<&'static [P<Symbol>]> {
         if let Some(names) = lazy.names.get() {
             return Some(names);
         }
         let source = lazy.modifiers_type;
-        if !source.flags().intersects(TypeFlags::Object)
-            || self.members_resolving != 0
-            || lazy.asking_below.replace(true)
-        {
+        if !source.flags().intersects(TypeFlags::Object) {
             return None;
         }
-        let props = match self.lazy_mapped_type_names(source) {
-            Some(names) => {
-                lazy.names_from_below.set(true);
-                names
+        let (props, from_below) = self.with_mapped_type_open(t, |c| {
+            let names_below = c
+                .get_lazy_mapped_table(source)
+                .and_then(|lazy| c.get_lazy_mapped_type_names(source, &lazy));
+            match names_below {
+                Some(names) => (names, true),
+                None => (c.get_layout_properties_of_type(source), false),
             }
-            None => self.get_layout_properties_of_type(source),
-        };
-        lazy.asking_below.set(false);
+        });
+        lazy.names_from_below.set(from_below);
         let names = match lazy.keys {
             None => Some(props),
             Some(keys) => {
@@ -3120,7 +3126,7 @@ impl Checker {
             return None;
         }
         let lazy = self.get_lazy_mapped_table(t)?;
-        if lazy.keys.is_none() && !self.has_public_property(lazy.modifiers_type)? {
+        if !self.has_public_property(t)? {
             return Some(false);
         }
         if !lazy.template_modifiers.intersects(MappedTypeModifiers::IncludeOptional) {
@@ -3148,12 +3154,7 @@ impl Checker {
             if lazy.keys.is_some() {
                 return Some(true);
             }
-            if lazy.asking_below.replace(true) {
-                return None;
-            }
-            let found = self.has_public_property(lazy.modifiers_type);
-            lazy.asking_below.set(false);
-            return found;
+            return self.with_mapped_type_open(t, |c| c.has_public_property(lazy.modifiers_type));
         }
         Some(self.get_layout_properties_of_type(t).iter().any(|&p| is_named_by_keyof(p)))
     }

@@ -117,8 +117,15 @@ non-generic mapped types; no observable difference anywhere below).
   exists, so a template that reaches the same mapped type again (joi's `SchemaLike` = `Exclude<... | SchemaMap<T>,
   any[]> | object`, `SchemaMap<T> = { [K in keyof T]?: SchemaLike | ... }`) recursed until TS5115 (modifiers `any`,
   no table) or TS2456 (object modifiers), where `resolveMappedTypeMembers` sees an empty type and tsgo-ref reports
-  nothing. tsrs resolves the template only in `get_lazy_mapped_type_index_infos`, under its `resolving` guard
-  (testdata/regressions/lazy-mapped-template-cycle; the same change makes tsgo-pr-b match tsgo-ref there).
+  nothing. tsrs resolves the template only in `get_lazy_mapped_type_index_infos`, where the type is open (below;
+  testdata/regressions/lazy-mapped-template-cycle; the same change makes tsgo-pr-b match tsgo-ref there).
+- A question about a mapped type can come back to it: `interface I extends Partial<Pick<I, "own">> { own: 1 }` asks
+  `Pick<I, "own">`, which resolves `I`, which lists the members of its base. `resolveMappedTypeMembers` gives the type an
+  empty member table before it does anything, so in tsgo the base is empty for `I` only. A lazy table that asks the type
+  below without that has the whole mapped type resolved from the empty `Pick<I, "own">`, for good: false TS2559 and TS2339
+  in programs that tsgo accepts. So a mapped type is *open* while its lazy table is made or asked
+  (`Checker::with_mapped_type_open`): it has no lazy table then, and a request for its members gives it the empty table,
+  until the question ends (testdata/regressions/lazy-mapped-own-base).
 - `lazyMappedTable.members` (a SymbolTable holding nil entries for "being created / no member") is a
   `FxHashMap<String, Option<P<Symbol>>>`; `getLazyMappedTypeMember`'s `(member, ok)` is `Option<Option<P<Symbol>>>`.
 

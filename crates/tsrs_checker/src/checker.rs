@@ -1404,6 +1404,8 @@ pub struct Checker {
     pub(crate) instantiated_symbols_resolving: Vec<P<Symbol>>,
     /// The types whose members `resolve_structured_type_members` is resolving, outermost first.
     pub(crate) members_in_progress: Vec<P<Type>>,
+    /// tsrs-only (`--fast`): the mapped types that `with_mapped_type_open` is working on.
+    pub(crate) open_mapped_types: Vec<crate::checker_10::OpenMappedType>,
     /// `UnionLeaves` of the large union asked for a property last, and the `members_reset_epoch` it was made in.
     pub(crate) union_leaves: Option<(P<Type>, u32, std::rc::Rc<crate::checker_11::UnionLeaves>)>,
     /// The large union whose property was created last (`union_leaves` is made for the second one in a row).
@@ -1964,6 +1966,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         name_counts_pool: Vec::new(),
         instantiated_symbols_resolving: Vec::new(),
         members_in_progress: Vec::new(),
+        open_mapped_types: Vec::new(),
         union_leaves: None,
         last_large_union: None,
         contextual_relevant: FxHashMap::default(),
@@ -2554,6 +2557,7 @@ impl Checker {
             name_counts_pool: Vec::new(),
             instantiated_symbols_resolving: Vec::new(),
             members_in_progress: Vec::new(),
+            open_mapped_types: Vec::new(),
             union_leaves: None,
             last_large_union: None,
             contextual_relevant: FxHashMap::default(),

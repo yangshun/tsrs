@@ -1,6 +1,5 @@
 // Found by tools/fuzz/member-layout.mjs: B0<1>'s modifiers type C0<1> reads W0<1>["foo"], the class that extends B0<1>,
-// so it must be computed when Go's listing of B0<1> computes it. --fast reports the circular instantiation from
-// another place (expected.fast.txt).
+// so it must be computed when Go's listing of B0<1> computes it.
 export {};
 const v1: { b: 2 } = null! as C0<1>;
 type L0<T, U> = {};
