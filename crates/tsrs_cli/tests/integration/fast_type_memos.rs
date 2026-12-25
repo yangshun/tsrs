@@ -1,5 +1,5 @@
-// Fast-mode steady-state memos for `get_index_type` (`index_type_memo`), `is_generic_mapped_type`
-// (`generic_mapped_memo`), and verified top-level
+// Fast-mode steady-state memos for `get_index_type` (`steadymemo.rs`), `is_generic_mapped_type`
+// (the same memo), and verified top-level
 // `TypeAlias` union/intersection/indexed-access instantiations (`resolving_alias_memo`).
 //
 // Each case verifies that `--fast` matches default mode byte-for-byte across checker counts and random schedules:

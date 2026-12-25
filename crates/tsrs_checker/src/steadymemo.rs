@@ -25,7 +25,8 @@
 //!   TS2589 is reported where Go reports it.
 //! - An evaluation fails at 100 nested instantiations, and a base constraint at 100 nested conditional types. The entry
 //!   holds the depths it was evaluated at, and is used only at those depths or shallower ones, where it cannot reach a
-//!   limit it did not reach then. A deeper evaluation that succeeds replaces the entry.
+//!   limit it did not reach then. A deeper evaluation that succeeds replaces the entry. An evaluation that counted N
+//!   instantiations nested at most N, so it is also used wherever N more stay below the first limit.
 //! - An instantiation with an active mapper may be answered from that mapper's cache without being counted. The entry
 //!   lists the mappers the evaluation made active, and is not used while one of them is active already.
 //! - Cached relation results can mark the variance being computed as unmeasurable or unreliable
@@ -33,9 +34,7 @@
 //! - When members are reset or a cached type is replaced (`forget_indexed_access_memo`, `forget_answers`) the memo is
 //!   emptied, and evaluations in progress are not stored.
 //!
-//! `--fast` has its own caches at the same places (`index_type_memo`, `generic_mapped_memo`): they also answer inside
-//! instantiations and member resolutions where this memo cannot, at the price of an instantiation count that can differ
-//! from Go's (docs/USAGE.md), and take 5% fewer instructions than it on `MikroORM`'s tests.
+//! `--fast` uses it too, in place of two older caches with looser rules (notes/perf-steady-memo.md).
 //!
 //! `TSRS_STEADY_MEMO=shadow` evaluates at every hit as well and panics unless the evaluation is steady with the stored
 //! answer, count and marks. `TSRS_STEADY_MEMO=0` turns the memo off. `TSRS_STEADY_MEMO_STATS=1` prints the totals on
@@ -332,6 +331,8 @@ impl Checker {
         {
             Event::AtLimit
         } else if self.instantiation_stack.len() > entry.depth as usize
+            && self.instantiation_stack.len() + entry.instantiations as usize
+                >= INSTANTIATION_DEPTH_LIMIT
             || self.conditional_constraint_depth > entry.constraint_depth
         {
             Event::Deeper

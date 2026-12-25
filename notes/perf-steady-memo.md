@@ -98,3 +98,18 @@ Four cases need more than `note_replaced`:
 
 The pattern to test with: a static or namespace variable without an annotation whose initializer calls a function with an
 arrow. The arrow asks again, sees `any`, and the declared return type of the call gives the variable another type.
+
+## One memo for both modes
+
+`--fast` had caches of its own for the same three questions (`index_type_memo`, `generic_mapped_memo` and its copy per
+member resolution). Three programs in one day got a wrong answer into them, so it uses this memo now. The first attempt
+took 5.2% more instructions on mikro-orm with `--fast` (one checker, 45.13 -> 47.48 Ginstr). The refusals of the memo
+were not the reason (relaxing each of them alone gained at most 0.8%), but one evaluation: `keyof` of a union of 20,449
+mapped types, which reaches the TS2589 limit after 9,000 of them.
+
+| change | `--fast` | default mode |
+| --- | --- | --- |
+| the old caches in `--fast` | 45.13 | 55.95 |
+| the steady memo instead | 47.48 | 55.95 |
+| `--fast` stops at the first member after the limit, as the old cache did; past the limit both modes report the same TS2589 again instead of making and discarding an equal one | 45.64 | 54.73 |
+| an entry that counted N instantiations is used wherever N more stay below a nesting of 100 | 45.34 | 54.72 |

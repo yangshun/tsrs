@@ -2339,95 +2339,13 @@ impl Checker {
         // type and check whether the resulting type is generic.
         let name_type = self.get_name_type_from_mapped_type(t);
         if let Some(name_type) = name_type {
-            if tsrs_core::compat::go_compatible_history() {
-                return self
-                    .steady_memoized(SteadyKind::GenericMapped, t, |c| {
-                        let instantiated =
-                            c.instantiate_name_type_for_constraint(t, constraint, name_type);
-                        c.is_generic_index_type(instantiated).then_some(instantiated)
-                    })
-                    .is_some();
-            }
-            let can_memo = self.member_tables_resolving == 0
-                && self.instantiation_stack.len() < 50
-                && self.instantiation_count < 5_000_000;
-            let mut prev = None;
-            if can_memo {
-                let persistent = self.generic_mapped_memo.get(&t).copied();
-                if let Some(crate::checker_13::SteadyMemoEntry::Steady {
-                    result,
-                    instantiations,
-                    epoch,
-                }) = persistent
-                    && epoch == self.members_reset_epoch
-                    && self.instantiation_count.saturating_add(instantiations) < 5_000_000
-                {
-                    self.instantiation_count += instantiations;
-                    self.total_instantiation_count += instantiations;
-                    return result;
-                }
-                if self.members_resolving == 0 {
-                    prev = persistent;
-                } else {
-                    let idx = (self.members_resolving - 1) as usize;
-                    let scoped = self
-                        .resolving_generic_mapped_memo
-                        .get(idx)
-                        .and_then(|map| map.get(&t).copied());
-                    if let Some(crate::checker_13::SteadyMemoEntry::Steady {
-                        result,
-                        instantiations,
-                        epoch,
-                    }) = scoped
-                        && epoch == self.members_reset_epoch
-                        && self.instantiation_count.saturating_add(instantiations) < 5_000_000
-                    {
-                        self.instantiation_count += instantiations;
-                        self.total_instantiation_count += instantiations;
-                        return result;
-                    }
-                    prev = scoped;
-                }
-            }
-            let start_resolving = self.members_resolving;
-            let start_gen = self.members_resolving_gen;
-            let mark = if can_memo { Some(self.effect_mark()) } else { None };
-            let instantiated = self.instantiate_name_type_for_constraint(t, constraint, name_type);
-            let result = self.is_generic_index_type(instantiated);
-            if let Some(mark) = mark
-                && self.steady_memo_clean(mark)
-                && instantiated != self.error_type
-            {
-                let instantiations =
-                    self.total_instantiation_count.saturating_sub(mark.total_instantiation_count);
-                let epoch = self.members_reset_epoch;
-                let no_new_members = self.members_resolving_gen == start_gen;
-                let entry = if let Some(crate::checker_13::SteadyMemoEntry::SeenOnce {
-                    result: prev_res,
-                    instantiations: prev_insts,
-                    epoch: prev_epoch,
-                }) = prev
-                    && prev_res == result
-                    && prev_epoch == epoch
-                    && no_new_members
-                    && (self.type_count == mark.type_count || instantiated.id.0 <= mark.type_count)
-                    && instantiations == prev_insts
-                {
-                    crate::checker_13::SteadyMemoEntry::Steady { result, instantiations, epoch }
-                } else {
-                    crate::checker_13::SteadyMemoEntry::SeenOnce { result, instantiations, epoch }
-                };
-                if start_resolving == 0 && self.members_resolving == 0 {
-                    self.generic_mapped_memo.insert(t, entry);
-                } else if start_resolving > 0 && self.members_resolving == start_resolving {
-                    let idx = (start_resolving - 1) as usize;
-                    if self.resolving_generic_mapped_memo.len() <= idx {
-                        self.resolving_generic_mapped_memo.resize_with(idx + 1, FxHashMap::default);
-                    }
-                    self.resolving_generic_mapped_memo[idx].insert(t, entry);
-                }
-            }
-            return result;
+            return self
+                .steady_memoized(SteadyKind::GenericMapped, t, |c| {
+                    let instantiated =
+                        c.instantiate_name_type_for_constraint(t, constraint, name_type);
+                    c.is_generic_index_type(instantiated).then_some(instantiated)
+                })
+                .is_some();
         }
         false
     }

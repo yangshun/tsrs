@@ -1236,13 +1236,6 @@ pub struct Checker {
     pub(crate) indexed_access_types: crate::basedmap::Based<PackedMap<CacheHashKey, P<Type>>>,
     /// `get_indexed_access_type_by_union_memoized` (`checker_13.rs`).
     pub(crate) indexed_access_union_memo: FxHashMap<(P<Type>, P<Type>, u32), Option<P<Type>>>,
-    /// tsrs-only (`--fast`): cached `get_index_type` results for mapped and union types with steady-state instantiation cost.
-    pub(crate) index_type_memo: FxHashMap<u64, crate::checker_13::SteadyMemoEntry<P<Type>>>,
-    /// tsrs-only (`--fast`): cached `is_generic_mapped_type` results for mapped types with `as` clauses.
-    pub(crate) generic_mapped_memo: FxHashMap<P<Type>, crate::checker_13::SteadyMemoEntry<bool>>,
-    /// tsrs-only (`--fast`): depth-scoped `generic_mapped_memo` while `members_resolving > 0` (cleared as each depth exits).
-    pub(crate) resolving_generic_mapped_memo:
-        Vec<FxHashMap<P<Type>, crate::checker_13::SteadyMemoEntry<bool>>>,
     /// tsrs-only (`--fast`): depth-scoped `alias_instantiation_memo` while `members_resolving > 0` (cleared as each depth exits).
     pub(crate) resolving_alias_memo: Vec<
         FxHashMap<
@@ -1865,9 +1858,6 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         enum_nan_literal_types: FxHashMap::default(),
         indexed_access_types: crate::basedmap::Based::default(),
         indexed_access_union_memo: FxHashMap::default(),
-        index_type_memo: FxHashMap::default(),
-        generic_mapped_memo: FxHashMap::default(),
-        resolving_generic_mapped_memo: Vec::new(),
         resolving_alias_memo: Vec::new(),
         verified_top_level_alias_types: Set::default(),
         members_resolving_gen: 0,
@@ -2453,9 +2443,6 @@ impl Checker {
             placed_symbols: Vec::new(),
             last_emit_module_format: None,
             indexed_access_union_memo: FxHashMap::default(),
-            index_type_memo: FxHashMap::default(),
-            generic_mapped_memo: FxHashMap::default(),
-            resolving_generic_mapped_memo: Vec::new(),
             resolving_alias_memo: Vec::new(),
             verified_top_level_alias_types: base.verified_top_level_alias_types.clone(),
             members_resolving_gen: 0,

@@ -442,12 +442,12 @@ and the test whether a mapped type with an `as` clause is generic are computed a
 instantiate the `as` clause for every key each time. The memo (`crates/tsrs_checker/src/steadymemo.rs`) keeps an answer
 once two evaluations in a row read only finished state, gave that answer and counted equally many instantiations, and the
 second one created and resolved nothing. A hit adds the evaluation's instantiations to the counts, so TS2589 is reported
-where tsgo reports it. The module comment has the argument and the conditions of a hit. Used under Go-compatible
-history only: `--fast` has caches of its own at the same places. It pays on MikroORM's entity types (notes/perf-steady-memo.md).
+where tsgo reports it. The module comment has the argument and the conditions of a hit. It pays on MikroORM's entity
+types (notes/perf-steady-memo.md).
 
 | variable | values | effect |
 | --- | --- | --- |
-| `TSRS_STEADY_MEMO` | unset (on in Go history, no effect in fast mode), `0`/`off`, `shadow` | `shadow` also evaluates at every hit and panics unless the evaluation gives the stored answer, count and variance marks, and creates nothing |
+| `TSRS_STEADY_MEMO` | unset (on), `0`/`off`, `shadow` | `shadow` also evaluates at every hit and panics unless the evaluation gives the stored answer, count and variance marks, and creates nothing |
 | `TSRS_STEADY_MEMO_STATS` | `1` | at exit, one line on stderr for each of the three questions: hits, the instantiations they skipped, stores, and why evaluations were not stored and entries not used (shadow mode prints it too) |
 
 ## Return-type inference that cannot add a candidate: `TSRS_DEAD_RETURN_INFERENCE`

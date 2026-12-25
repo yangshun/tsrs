@@ -1941,7 +1941,8 @@ impl Checker {
         m: P<TypeMapper>,
         alias: Option<P<TypeAlias>>,
     ) -> P<Type> {
-        if self.instantiation_stack.len() == 100 || self.instantiation_count >= INSTANTIATION_LIMIT
+        if self.instantiation_stack.len() == INSTANTIATION_DEPTH_LIMIT
+            || self.instantiation_count >= INSTANTIATION_LIMIT
         {
             // We have reached 100 recursive type instantiations, or 5M type instantiations caused by the same statement
             // or expression. There is a very high likelihood we're dealing with a combination of infinite generic types
@@ -2018,6 +2019,8 @@ impl Checker {
 
 /// The instantiations one statement or expression may make (TS2589).
 pub(crate) const INSTANTIATION_LIMIT: u32 = 5_000_000;
+/// How deep instantiations may nest (TS2589).
+pub(crate) const INSTANTIATION_DEPTH_LIMIT: usize = 100;
 
 // Without an alias the key is just the type ID, which avoids hashing. Hashed keys have
 // a nonzero high half with overwhelming probability, so the two kinds do not collide.
