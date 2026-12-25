@@ -1526,7 +1526,11 @@ impl Checker {
                 }
             }
             return self.filter_type(t, move |c, t| {
-                !(c.is_unit_like_type(t) && c.are_types_comparable(t, value_type))
+                // tsrs-only: a plain literal is a unit type.
+                match Self::are_same_plain_literals(t, value_type) {
+                    Some(same) => !same,
+                    None => !(c.is_unit_like_type(t) && c.are_types_comparable(t, value_type)),
+                }
             });
         }
         t

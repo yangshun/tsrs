@@ -176,10 +176,36 @@ impl Checker {
         self.is_type_related_to(source, target, relation)
     }
 
+    /// tsrs-only: for two literals of one kind (not enum members), whether they are one literal, which is all that any
+    /// relation between them depends on (`is_type_related_to`). Narrowing asks it of every constituent of a union.
+    #[inline]
+    pub(crate) fn are_same_plain_literals(type1: P<Type>, type2: P<Type>) -> Option<bool> {
+        let flags = type1.flags();
+        if flags != type2.flags()
+            || !matches!(
+                flags,
+                TypeFlags::StringLiteral | TypeFlags::NumberLiteral | TypeFlags::BigIntLiteral
+            )
+        {
+            return None;
+        }
+        let regular = |t: P<Type>| {
+            if is_fresh_literal_type(t) {
+                t.as_literal_type().regular_type.get().unwrap()
+            } else {
+                t
+            }
+        };
+        Some(type1 == type2 || regular(type1) == regular(type2))
+    }
+
     // relater.go:165
     pub(crate) fn are_types_comparable(&mut self, type1: P<Type>, type2: P<Type>) -> bool {
         const NUMBER_MEMBER: TypeFlags = TypeFlags::NumberLiteral.union(TypeFlags::EnumLiteral);
         const STRING_MEMBER: TypeFlags = TypeFlags::StringLiteral.union(TypeFlags::EnumLiteral);
+        if let Some(same) = Self::are_same_plain_literals(type1, type2) {
+            return same;
+        }
         let flags = type1.flags();
         if (flags == NUMBER_MEMBER || flags == STRING_MEMBER) && flags == type2.flags() {
             let literal1 = type1.as_literal_type();
