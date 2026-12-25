@@ -548,7 +548,9 @@ impl Checker {
                     self.resolve_untyped_call(node);
                 }
             }
-            Kind::ObjectLiteralExpression | Kind::JsxAttributes => {
+            Kind::ObjectLiteralExpression | Kind::JsxAttributes
+                if !self.contextual_deprecations_unread() =>
+            {
                 self.check_contextual_deprecations(node);
             }
             _ => {}

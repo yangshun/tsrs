@@ -576,7 +576,10 @@ impl Checker {
             // is nothing to check here.
             return result;
         }
-        self.check_node_deferred(node);
+        // Go defers the check of an object literal only for `checkContextualDeprecations`.
+        if !self.contextual_deprecations_unread() {
+            self.check_node_deferred(node);
+        }
         let in_destructuring_pattern = ast::is_assignment_target(node);
         // Grammar checking
         self.check_grammar_object_literal_expression(node, in_destructuring_pattern);
@@ -850,6 +853,12 @@ impl Checker {
                 .unwrap();
         }
         create_object_literal_type(self, node, &st)
+    }
+
+    /// Whether to leave `check_contextual_deprecations` out: nothing reads its suggestions. It looks the contextual
+    /// type of a checked literal up once more, which can create types, so Go's checker history keeps it.
+    pub(crate) fn contextual_deprecations_unread(&self) -> bool {
+        self.suggestions_unread && !tsrs_core::compat::go_compatible_history()
     }
 
     // checker.go:13564
