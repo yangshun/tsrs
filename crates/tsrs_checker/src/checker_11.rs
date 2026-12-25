@@ -232,15 +232,16 @@ impl Checker {
             // No property was found
             return None;
         };
-        if (!Self::has_common_declaration(&prop_set.values) || prop_set.values.is_empty())
-            && (check_flags.intersects(CheckFlags::Partial) || !prop_set.values.is_empty())
+        // tsrs: Go's condition, in an order that asks for common declarations (a walk over all of them) last.
+        if is_union
             && check_flags.intersects(
                 CheckFlags::ContainsPrivate
                     | CheckFlags::ContainsProtected
                     | CheckFlags::ContainsWritePrivate
                     | CheckFlags::ContainsWriteProtected,
             )
-            && is_union
+            && (check_flags.intersects(CheckFlags::Partial) || !prop_set.values.is_empty())
+            && (prop_set.values.is_empty() || !Self::has_common_declaration(&prop_set.values))
         {
             // A property in a union has a private or protected declaration in one constituent, but is missing
             // or has a different declaration in another constituent. If the private or protected declaration is
@@ -289,7 +290,9 @@ impl Checker {
             prop_set.add(single_prop);
         }
         let props = prop_set.values;
-        let mut declarations: Vec<P<Node>> = Vec::with_capacity(props.len());
+        // tsrs: Go's `core.AppendIfUnique`. A property of a large union has a declaration per constituent.
+        let mut declarations: CheckerOrderedSet<P<Node>> = CheckerOrderedSet::default();
+        declarations.values.reserve(props.len());
         let mut first_type: Option<P<Type>> = None;
         let mut name_type: Option<P<Type>> = None;
         let mut prop_types = self.free_type_lists.pop().unwrap_or_default();
@@ -305,8 +308,10 @@ impl Checker {
             {
                 has_non_uniform_value_declaration = true;
             }
-            for &declaration in prop.declarations() {
-                tsrs_core::append_if_unique(&mut declarations, declaration);
+            let prop_declarations = prop.declarations();
+            declarations.values.reserve(prop_declarations.len());
+            for &declaration in prop_declarations {
+                declarations.insert(declaration);
             }
             let t = self.get_type_of_symbol(prop);
             if first_type.is_none() {
@@ -335,7 +340,7 @@ impl Checker {
             alloc_str(name),
             check_flags | synthetic_flag,
         );
-        result.set_declarations(&declarations);
+        result.set_declarations(&declarations.values);
         if !has_non_uniform_value_declaration
             && let Some(first_value_declaration) = first_value_declaration
         {

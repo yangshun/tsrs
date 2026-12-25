@@ -48,6 +48,10 @@ pub struct FlowState {
     pub(crate) memo_faithful: Cell<bool>,
     /// `sharedFlows` entries of this walk whose value is transient.
     pub(crate) impure_shared: Cell<u32>,
+    /// The place of each shared node's first `sharedFlows` entry, counted from `shared_flow_start`, for the first
+    /// `shared_indexed` entries of a walk that has many (`Checker::find_shared_flow`).
+    pub(crate) shared_index: RefCell<FxHashMap<P<FlowNode>, u32>>,
+    pub(crate) shared_indexed: Cell<usize>,
     /// `reduce_labels.len()`, kept as a number for the memo's per-frame test.
     pub(crate) reduce_depth: Cell<u32>,
 }

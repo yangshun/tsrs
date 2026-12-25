@@ -1353,8 +1353,9 @@ impl<T: Copy + Eq + std::hash::Hash> CheckerOrderedSet<T> {
     #[cold]
     #[inline(never)]
     fn materialize_map(&mut self) {
+        // The list's capacity, not its length: a caller that knows how long the list gets has reserved it.
         let mut m =
-            FxHashSet::with_capacity_and_hasher(self.values.len(), rustc_hash::FxBuildHasher);
+            FxHashSet::with_capacity_and_hasher(self.values.capacity(), rustc_hash::FxBuildHasher);
         m.extend(self.values.iter().copied());
         self.values_by_key = Some(m);
     }

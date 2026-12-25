@@ -11,6 +11,9 @@ use tsrs_diagnostics as diagnostics;
 // Non-function declarations of flow.go (FlowType, SharedFlow, FlowState, typeofNEFacts,
 // nonDottedNameCacheKey) are in flow_types.rs.
 
+/// Up to this many `sharedFlows` entries a walk scans, as Go does; past it it uses an index (`find_shared_flow`).
+const SHARED_FLOW_SCAN: usize = 32;
+
 impl FlowType {
     // flow.go:24
     fn is_nil(self) -> bool {
@@ -94,6 +97,15 @@ impl Checker {
         f.memo_faithful.set(false);
         f.impure_shared.set(0);
         f.reduce_depth.set(0);
+        if f.shared_indexed.replace(0) != 0 {
+            // Clearing a table costs its capacity: do not keep one that a much longer walk grew.
+            let mut index = f.shared_index.borrow_mut();
+            if index.capacity() > 4 * index.len() {
+                *index = FxHashMap::default();
+            } else {
+                index.clear();
+            }
+        }
         f.next.set(self.free_flow_state);
         self.free_flow_state = Some(f);
     }
@@ -220,6 +232,8 @@ impl Checker {
             // The walk used memo results and then reached the depth limit. Go's walk computes those sub-walks and
             // keeps their shared nodes in sharedFlows, so it may not be this deep here: walk again without the memo.
             self.shared_flows.truncate(f.shared_flow_start.get());
+            f.shared_index.borrow_mut().clear();
+            f.shared_indexed.set(0);
             f.memo_aborted.set(false);
             f.memo_used.borrow_mut().clear();
             f.memo_faithful.set(true);
@@ -348,28 +362,25 @@ impl Checker {
                 // We cache results of flow type resolution for shared nodes that were previously visited in
                 // the same getFlowTypeOfReference invocation. A node is considered shared when it is the
                 // antecedent of more than one node.
-                for i in f.shared_flow_start.get()..self.shared_flows.len() {
-                    if self.shared_flows[i].flow == flow {
-                        let shared = self.shared_flows[i];
-                        f.depth.set(entry_depth);
-                        if let Some(frame) = frame {
-                            // A later walk of this frame may compute the node instead: it consumes what that took.
-                            self.flow_memo_consume(shared.transient, shared.reference);
-                            self.flow_memo.add_flags(shared.flags);
-                            let taint = self.flow_frame_end_with(frame, shared.height);
-                            if let Some(memo) = memo {
-                                self.flow_memo.checkpoints.truncate(memo.checkpoints as usize);
-                                self.flow_memo_shadow_settle(
-                                    f,
-                                    memo,
-                                    entry_depth,
-                                    shared.flow_type,
-                                    taint,
-                                );
-                            }
+                if let Some(shared) = self.find_shared_flow(f, flow) {
+                    f.depth.set(entry_depth);
+                    if let Some(frame) = frame {
+                        // A later walk of this frame may compute the node instead: it consumes what that took.
+                        self.flow_memo_consume(shared.transient, shared.reference);
+                        self.flow_memo.add_flags(shared.flags);
+                        let taint = self.flow_frame_end_with(frame, shared.height);
+                        if let Some(memo) = memo {
+                            self.flow_memo.checkpoints.truncate(memo.checkpoints as usize);
+                            self.flow_memo_shadow_settle(
+                                f,
+                                memo,
+                                entry_depth,
+                                shared.flow_type,
+                                taint,
+                            );
                         }
-                        return shared.flow_type;
                     }
+                    return shared.flow_type;
                 }
                 shared_flow = Some(flow);
             }
@@ -444,6 +455,33 @@ impl Checker {
             self.flow_memo.checkpoints.truncate(memo.checkpoints as usize);
         }
         t
+    }
+
+    /// This walk's first `sharedFlows` entry for `flow`. Go scans the list at every shared node, which over a long
+    /// function is quadratic for each reference in it; past `SHARED_FLOW_SCAN` entries the list gets an index.
+    #[inline]
+    fn find_shared_flow(&self, f: P<FlowState>, flow: P<FlowNode>) -> Option<SharedFlow> {
+        let entries = &self.shared_flows[f.shared_flow_start.get()..];
+        if entries.len() > SHARED_FLOW_SCAN {
+            return Self::find_indexed_shared_flow(entries, f, flow);
+        }
+        entries.iter().find(|shared| shared.flow == flow).copied()
+    }
+
+    /// `find_shared_flow` in a list worth an index. A walk only appends to its entries (a nested walk removes its own
+    /// before it returns), so the index is extended by those added since the last lookup.
+    #[inline(never)]
+    fn find_indexed_shared_flow(
+        entries: &[SharedFlow],
+        f: P<FlowState>,
+        flow: P<FlowNode>,
+    ) -> Option<SharedFlow> {
+        let mut index = f.shared_index.borrow_mut();
+        let indexed = f.shared_indexed.replace(entries.len());
+        for (i, shared) in entries.iter().enumerate().skip(indexed) {
+            index.entry(shared.flow).or_insert(i as u32);
+        }
+        index.get(&flow).map(|&i| entries[i as usize])
     }
 
     /// One node of `getTypeAtFlowNode`'s loop: the node passes the type on (`Next`) or determines it (`Done`).
@@ -1488,12 +1526,34 @@ impl Checker {
                 if filtered_type != t {
                     return filtered_type;
                 }
+                // tsrs-only: skip the filter when nothing can match. In `x.kind === 'a' || x.kind === 'b' || ...` each
+                // `x.kind` has the kinds the earlier tests left, and its own walk asks every one of those tests again.
+                if Self::is_union_of_other_literals(t, regular_type) {
+                    return t;
+                }
             }
             return self.filter_type(t, move |c, t| {
                 !(c.is_unit_like_type(t) && c.are_types_comparable(t, value_type))
             });
         }
         t
+    }
+
+    /// Whether the union `t` has only literals (or enum members) of `literal`'s kind with other values than its, none of
+    /// which `are_types_comparable` relates to it.
+    fn is_union_of_other_literals(t: P<Type>, literal: P<Type>) -> bool {
+        const LITERAL: TypeFlags = TypeFlags::StringLiteral.union(TypeFlags::NumberLiteral);
+        let flags = literal.flags();
+        flags.intersects(LITERAL)
+            && LITERAL.union(TypeFlags::EnumLiteral).contains(flags)
+            && t.types().iter().all(|t| {
+                t.flags() == flags && {
+                    let other = t.as_literal_type();
+                    other.regular_type.get() != Some(literal)
+                        && (!flags.intersects(TypeFlags::EnumLiteral)
+                            || !other.value_equals(literal.as_literal_type()))
+                }
+            })
     }
 
     // flow.go:614
