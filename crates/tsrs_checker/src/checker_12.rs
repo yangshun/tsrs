@@ -3,6 +3,7 @@
     reason = "Only the public API is re-exported; implementation helpers remain crate-private."
 )]
 
+use crate::steadymemo::SteadyKind;
 use crate::*;
 use tsrs_ast as ast;
 use tsrs_ast::*;
@@ -2300,6 +2301,22 @@ impl Checker {
         t.object_flags().intersects(ObjectFlags::Mapped) && self.is_generic_mapped_type_worker(t)
     }
 
+    /// The `as` clause `name_type` of the mapped type `t` with its constraint in place of its type parameter.
+    #[inline]
+    fn instantiate_name_type_for_constraint(
+        &mut self,
+        t: P<Type>,
+        constraint: P<Type>,
+        name_type: P<Type>,
+    ) -> P<Type> {
+        let type_parameter = self.get_type_parameter_from_mapped_type(t);
+        let mapper = new_simple_type_mapper(type_parameter, constraint);
+        let instantiated = self.instantiate_type(name_type, Some(mapper));
+        // SAFETY: made here for this one instantiation; kept if the result stored it.
+        unsafe { recycle_mapper(mapper) };
+        instantiated
+    }
+
     #[inline(never)]
     fn is_generic_mapped_type_worker(&mut self, t: P<Type>) -> bool {
         let constraint = self.get_constraint_type_from_mapped_type(t);
@@ -2311,8 +2328,16 @@ impl Checker {
         // type and check whether the resulting type is generic.
         let name_type = self.get_name_type_from_mapped_type(t);
         if let Some(name_type) = name_type {
-            let can_memo = !tsrs_core::compat::go_compatible_history()
-                && self.member_tables_resolving == 0
+            if tsrs_core::compat::go_compatible_history() {
+                return self
+                    .steady_memoized(SteadyKind::GenericMapped, t, |c| {
+                        let instantiated =
+                            c.instantiate_name_type_for_constraint(t, constraint, name_type);
+                        c.is_generic_index_type(instantiated).then_some(instantiated)
+                    })
+                    .is_some();
+            }
+            let can_memo = self.member_tables_resolving == 0
                 && self.instantiation_stack.len() < 50
                 && self.instantiation_count < 5_000_000;
             let mut prev = None;
@@ -2356,11 +2381,7 @@ impl Checker {
             let start_resolving = self.members_resolving;
             let start_gen = self.members_resolving_gen;
             let mark = if can_memo { Some(self.effect_mark()) } else { None };
-            let type_parameter = self.get_type_parameter_from_mapped_type(t);
-            let mapper = new_simple_type_mapper(type_parameter, constraint);
-            let instantiated = self.instantiate_type(name_type, Some(mapper));
-            // SAFETY: made here for this one instantiation; kept if the result stored it.
-            unsafe { recycle_mapper(mapper) };
+            let instantiated = self.instantiate_name_type_for_constraint(t, constraint, name_type);
             let result = self.is_generic_index_type(instantiated);
             if let Some(mark) = mark
                 && self.steady_memo_clean(mark)

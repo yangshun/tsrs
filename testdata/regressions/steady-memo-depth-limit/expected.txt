@@ -1,0 +1,6 @@
+a.ts(12,14): error TS2322: Type '"none"' is not assignable to type '"X_A" | "X_B" | 1'.
+a.ts(13,14): error TS2322: Type '"none"' is not assignable to type '"X_A" | "X_B" | 2'.
+a.ts(14,14): error TS2322: Type '"none"' is not assignable to type '"X_A" | "X_B" | 3'.
+a.ts(15,14): error TS2322: Type '"none"' is not assignable to type '"X_A" | "X_B" | 4'.
+a.ts(16,14): error TS2322: Type '"none"' is not assignable to type '0 | 5 | `X_${Uppercase<Lowercase<Uppercase<Lowercase<Uppercase<Lowercase<any>>>>>>}`'.
+a.ts(16,20): error TS5114: Instantiations of type 'Down' appear infinitely circular.

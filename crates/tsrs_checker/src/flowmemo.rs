@@ -733,6 +733,7 @@ impl Checker {
         self.flow_memo.forget();
         self.flow_memo.taint(0); // active frames may have read the old value
         self.infer_memo.forget();
+        self.steady_memo.forget();
     }
 
     /// Go's `saveFlowTypeCache := c.flowTypeCache; c.flowTypeCache = nil`, with the memo's bookkeeping.

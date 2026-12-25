@@ -123,6 +123,8 @@ fn main() -> std::process::ExitCode {
     tsrs_compiler::Checker::union_cache_finish();
     // TSRS_INFER_MEMO_STATS / TSRS_INFER_MEMO=shadow: the inference memo's totals.
     tsrs_compiler::Checker::infer_memo_finish();
+    // TSRS_STEADY_MEMO_STATS / TSRS_STEADY_MEMO=shadow: the steady-state memo's totals.
+    tsrs_compiler::Checker::steady_memo_finish();
     // TSRS_SHARED_RESULTS_STATS / TSRS_SHARED_RESULTS=shadow: the shared-results prototype's totals.
     tsrs_compiler::Checker::shared_results_finish();
     tsrs_core::memsplit::report("exit");

@@ -1,3 +1,4 @@
+use crate::steadymemo::SteadyKind;
 use crate::*;
 use smallvec::SmallVec;
 use tsrs_ast as ast;
@@ -2554,8 +2555,17 @@ impl Checker {
 
     #[inline(never)]
     fn get_index_type_for_union_type(&mut self, t: P<Type>, index_flags: IndexFlags) -> P<Type> {
-        let fast = !tsrs_core::compat::go_compatible_history();
-        if !fast || t.types().len() < 16 {
+        let go_history = tsrs_core::compat::go_compatible_history();
+        if go_history && t.types().len() >= 16 {
+            return self
+                .steady_memoized(SteadyKind::KeyofUnion(index_flags), t, |c| {
+                    let types: Vec<P<Type>> =
+                        t.types().iter().map(|&m| c.get_index_type_ex(m, index_flags)).collect();
+                    Some(c.get_intersection_type(&types))
+                })
+                .unwrap();
+        }
+        if go_history || t.types().len() < 16 {
             let types: Vec<P<Type>> =
                 t.types().iter().map(|&m| self.get_index_type_ex(m, index_flags)).collect();
             return self.get_intersection_type(&types);
@@ -2602,6 +2612,44 @@ impl Checker {
         t: P<Type>,
         index_flags: IndexFlags,
     ) -> P<Type> {
+        let type_parameter = self.get_type_parameter_from_mapped_type(t);
+        let constraint_type = self.get_constraint_type_from_mapped_type(t);
+        let name_type =
+            self.get_name_type_from_mapped_type(t.as_mapped_type().target.get().unwrap_or(t));
+        if name_type.is_none() && !index_flags.intersects(IndexFlags::NoIndexSignatures) {
+            // no mapping and no filtering required, just quickly bail to returning the constraint in the common case
+            return constraint_type;
+        }
+        if tsrs_core::compat::go_compatible_history() {
+            return self
+                .steady_memoized(SteadyKind::KeyofMapped(index_flags), t, |c| {
+                    Some(c.get_index_type_for_mapped_type_worker(
+                        t,
+                        index_flags,
+                        type_parameter,
+                        constraint_type,
+                        name_type,
+                    ))
+                })
+                .unwrap();
+        }
+        self.get_index_type_for_mapped_type_worker(
+            t,
+            index_flags,
+            type_parameter,
+            constraint_type,
+            name_type,
+        )
+    }
+
+    fn get_index_type_for_mapped_type_worker(
+        &mut self,
+        t: P<Type>,
+        index_flags: IndexFlags,
+        type_parameter: P<Type>,
+        constraint_type: P<Type>,
+        name_type: Option<P<Type>>,
+    ) -> P<Type> {
         fn add_member_for_key_type(
             c: &mut Checker,
             key_types: &mut Vec<P<Type>>,
@@ -2627,14 +2675,6 @@ impl Checker {
             ));
         }
 
-        let type_parameter = self.get_type_parameter_from_mapped_type(t);
-        let constraint_type = self.get_constraint_type_from_mapped_type(t);
-        let name_type =
-            self.get_name_type_from_mapped_type(t.as_mapped_type().target.get().unwrap_or(t));
-        if name_type.is_none() && !index_flags.intersects(IndexFlags::NoIndexSignatures) {
-            // no mapping and no filtering required, just quickly bail to returning the constraint in the common case
-            return constraint_type;
-        }
         let mut memo_ctx = None;
         if !tsrs_core::compat::go_compatible_history()
             && self.member_tables_resolving == 0
@@ -2899,6 +2939,7 @@ impl Checker {
     pub(crate) fn forget_indexed_access_memo(&mut self) {
         self.indexed_access_union_memo.clear();
         self.index_type_memo.clear();
+        self.steady_memo.forget();
         self.generic_mapped_memo.clear();
         for level in &mut self.resolving_generic_mapped_memo {
             level.clear();
@@ -4187,6 +4228,8 @@ impl Checker {
             return self.get_next_base_constraint(indexed, stack);
         } else if flags.intersects(TypeFlags::Conditional) {
             if self.conditional_constraint_depth >= 100 {
+                // The answer depends on how deep the caller was: no memo may keep it (`effect_mark`).
+                self.resolution_cycles = self.resolution_cycles.wrapping_add(1);
                 return None;
             }
             self.conditional_constraint_depth += 1;

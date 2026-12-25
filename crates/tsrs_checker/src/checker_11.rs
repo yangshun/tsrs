@@ -1762,7 +1762,8 @@ impl Checker {
         m: P<TypeMapper>,
         alias: Option<P<TypeAlias>>,
     ) -> P<Type> {
-        if self.instantiation_stack.len() == 100 || self.instantiation_count >= 5_000_000 {
+        if self.instantiation_stack.len() == 100 || self.instantiation_count >= INSTANTIATION_LIMIT
+        {
             // We have reached 100 recursive type instantiations, or 5M type instantiations caused by the same statement
             // or expression. There is a very high likelihood we're dealing with a combination of infinite generic types
             // that perpetually generate new type identities, so we stop the recursion here by yielding the error type.
@@ -1802,6 +1803,7 @@ impl Checker {
                 );
             }
             Some(index) => {
+                self.steady_memo.lowest_mapper = self.steady_memo.lowest_mapper.min(index);
                 key = get_active_mapper_cache_key(t, alias);
                 if let Some(cached_type) = self.active_type_mappers_caches[index].get(&key) {
                     crate::sitecount::hit("active mapper cache (instantiateTypeWithAlias)", "hit");
@@ -1828,6 +1830,9 @@ impl Checker {
         result
     }
 }
+
+/// The instantiations one statement or expression may make (TS2589).
+pub(crate) const INSTANTIATION_LIMIT: u32 = 5_000_000;
 
 // Without an alias the key is just the type ID, which avoids hashing. Hashed keys have
 // a nonzero high half with overwhelming probability, so the two kinds do not collide.
@@ -1924,6 +1929,7 @@ impl Checker {
             self.active_type_mappers_caches.push(PackedMap::default());
         }
         self.active_mappers.push(mapper);
+        self.steady_memo.note_active_mapper(mapper);
     }
 
     // checker.go:22586
@@ -1948,6 +1954,10 @@ impl Checker {
 
     // checker.go:22600
     pub(crate) fn clear_active_mapper_caches(&mut self) {
+        if !self.active_mappers.is_empty() {
+            self.steady_memo.mapper_cache_clears =
+                self.steady_memo.mapper_cache_clears.wrapping_add(1);
+        }
         for cache in &mut self.active_type_mappers_caches[..self.active_mappers.len()] {
             cache.clear();
         }
