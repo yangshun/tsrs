@@ -106,6 +106,9 @@ pub struct Track {
     pub(crate) reentry_min: usize,
     /// The oldest flow loop stack serial whose in-process types were read (`u32::MAX`: none).
     pub(crate) loop_serial: u32,
+    /// Whether this checker found a declaration circular or ran into a limit. Caches can then hold an `any` or a type cut
+    /// short that a computation without the circle or the limit would not have, so it publishes nothing more.
+    spoiled: bool,
     /// The diagnostics this checker added to a later file than the one it was checking (sharing on;
     /// `Checker::add_diagnostic_while_sharing`).
     cross_file: Vec<P<Diagnostic>>,
@@ -122,6 +125,7 @@ impl Track {
             resolving_calls: Vec::new(),
             reentry_min: usize::MAX,
             loop_serial: u32::MAX,
+            spoiled: false,
             cross_file: Vec::new(),
             earlier_files: Vec::new(),
             _guard: guard,
@@ -256,6 +260,9 @@ impl Store {
 /// answer read before the type's members were resolved, 8 the flow depth limit, 16 a reduce label, 32 the inlining
 /// level, 64 a flow loop's in-process types, 128 a resolution cycle.
 const HISTORY_FLOW_DEPTH: u8 = 8;
+/// Too deep or too many instantiations (TS2589, TS5114, TS5115), too complex or too deep a comparison (TS2859, TS2321), too
+/// large a union (TS2590) or too deep a flow analysis (TS2563): which computation reports it depends on what was cached.
+const LIMIT_ERRORS: [i32; 7] = [2321, 2563, 2589, 2590, 2859, 5114, 5115];
 const HISTORY_FLOW_LIMITS: u8 = 8 | 32;
 
 static IMPORTED: AtomicU64 = AtomicU64::new(0);
@@ -584,6 +591,9 @@ impl Checker {
         } else {
             None
         };
+        let unclean = unclean.or_else(|| {
+            self.shared_track.spoiled.then_some("not clean: after a circle or a limit")
+        });
         let clean = unclean.is_none();
         if let Some(Entry::Desc(desc)) = &found
             && self.shared_results == SharedResultsMode::Shadow
@@ -673,7 +683,16 @@ impl Checker {
                 self.shared_track.earlier_files.push(file);
             }
         }
+        if LIMIT_ERRORS.contains(&added.code()) {
+            self.shared_track.spoiled = true;
+        }
         added
+    }
+
+    /// A declaration depends on itself (`popTypeResolution` is false).
+    #[cold]
+    pub(crate) fn shared_results_note_circle(&mut self) {
+        self.shared_track.spoiled = true;
     }
 
     fn earlier_files_pending(&mut self) -> bool {

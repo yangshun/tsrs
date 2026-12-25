@@ -2651,7 +2651,11 @@ impl Checker {
     // be true if no circularities were detected, or false if a circularity was found.
     // checker.go:19119
     pub(crate) fn pop_type_resolution(&mut self) -> bool {
-        self.type_resolutions.pop().unwrap().result
+        let result = self.type_resolutions.pop().unwrap().result;
+        if !result {
+            self.shared_results_note_circle();
+        }
+        result
     }
 
     // checker.go:19127
