@@ -101,6 +101,10 @@ fn bits() -> u32 {
 /// Key words: the inputs, then for an alias its symbol and type arguments.
 pub const MAX_WORDS: usize = 8;
 
+/// The key words that `LongKeys` holds before it starts over (4 MB). A program that reads a type of thousands of members
+/// through as many different unions of its keys (`T[Exclude<keyof T, "k1">]`) would otherwise keep every input list.
+const MAX_LONG_WORDS: usize = 1 << 20;
+
 #[derive(Clone, Copy, Default)]
 struct Slot {
     /// Input handles in input order, then the alias's symbol and type arguments; unused words are 0 (never a handle).
@@ -331,6 +335,9 @@ impl Checker {
         if !(created || instantiated || impure || error) {
             count(cache.stats, &STORES);
             let long = &mut cache.long;
+            if long.words.len() + probe.len() > MAX_LONG_WORDS {
+                *long = LongKeys::default();
+            }
             let index = long.entries.len() as u32;
             long.entries.push(LongEntry {
                 hash,
