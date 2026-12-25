@@ -13,9 +13,10 @@
 //! checks it in full, so every diagnostic is reported, by that checker and once. All checkers follow the same rule, the
 //! file's own included: the type of a declaration does not depend on which checker computed it.
 //!
-//! What can differ from Go: a circular reference that runs only through an argument is not one (TS7022 and the like). An
-//! argument that names the declaration it is part of is recognized (`names_declaration_around`) and evaluated as in Go; one
-//! that comes back through another declaration is not. This is why only the canonical checker history has it.
+//! What can differ from Go: a circular reference that runs only through an argument is not one (TS7022 and the like), and
+//! one that runs through other places as well can be entered, and reported, at another declaration. An argument that names
+//! the declaration it is part of is recognized (`can_come_back`) and evaluated as in Go, and so is every argument in a
+//! loop; one that comes back through another declaration is not. This is why only the canonical checker history has it.
 
 use crate::*;
 use std::sync::OnceLock;
@@ -89,7 +90,7 @@ impl Checker {
             }
             _ => self.get_signature_of_type_arguments(node, candidates, type_arguments)?,
         };
-        if names_declaration_around(node) {
+        if can_come_back(node) {
             return None;
         }
         self.check_arguments_later(node);
@@ -175,10 +176,11 @@ impl Checker {
     }
 }
 
-/// Whether an argument of the call `node` can name a declaration that the call is part of and whose type comes from its
-/// initializer or its body. Checking the arguments then can find that this type is circular. The search is one of the
-/// text, so it finds a few names too many.
-fn names_declaration_around(node: P<Node>) -> bool {
+/// Whether checking an argument of the call `node` can ask for the type of a declaration that the call is part of and
+/// whose type comes from its initializer or its body: the type is circular then. The argument names the declaration (the
+/// search is one of the text, so it finds a few names too many), or a variable that a loop around the call assigns, as in
+/// `while (x) { const next = f(x); x = next; }`.
+fn can_come_back(node: P<Node>) -> bool {
     let Some(text) = get_arguments_text(node) else {
         return true;
     };
@@ -189,6 +191,11 @@ fn names_declaration_around(node: P<Node>) -> bool {
     while let Some(outer) = inner.parent() {
         let names = match outer.kind() {
             Kind::SourceFile => return false,
+            Kind::WhileStatement
+            | Kind::DoStatement
+            | Kind::ForStatement
+            | Kind::ForInStatement
+            | Kind::ForOfStatement => true,
             Kind::VariableDeclaration
             | Kind::Parameter
             | Kind::FunctionDeclaration

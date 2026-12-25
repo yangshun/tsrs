@@ -77,7 +77,10 @@ with declaration output. See the
   the argument names the declaration that it is part of: `name`, `this.name`, `Namespace.name`, or a name that an
   import of its own module gives it. Two functions without return types that only call each other inside such arguments
   have a type then, where tsgo reports TS7023. So has a variable whose type is named by the parameter types of a function
-  that such an argument calls (TS7022 and TS2502 with tsgo; [notes](../notes/perf-type-only-evaluation.md)).
+  that such an argument calls (TS7022 and TS2502 with tsgo; [notes](../notes/perf-type-only-evaluation.md)). If the circle
+  also runs through other places, both report it, but not always at the same declaration.
+- The type of a property can refer to the intersection type that has the property. Fast mode can find such a circle from
+  another side than tsgo and report it at another declaration, or where tsgo reports nothing (TS2502, TS7022, TS7023).
 - Fast mode reduces memory use through lazy type members and lazy declaration parsing. Additional checker threads
   and caches can offset those savings; the overall speed and peak-memory impact depends on the workload.
 - In one-shot compilations, whether a checker computes a shared declaration's type or reuses another checker's

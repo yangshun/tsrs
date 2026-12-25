@@ -8,5 +8,5 @@
     "types": [],
     "lib": ["es2022", "dom"]
   },
-  "files": ["uses.ts", "a.ts"]
+  "files": ["uses.ts", "a.ts", "loops.ts"]
 }
