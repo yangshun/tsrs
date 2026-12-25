@@ -2899,6 +2899,8 @@ impl Checker {
         }
         let should_link_prop_declarations =
             self.get_mapped_type_name_type_kind(mapped_type) != MappedTypeNameTypeKind::Remapping;
+        // Not needed yet, but this is where Go finds an alias in the template that is circular.
+        self.get_template_type_from_mapped_type(mapped_type);
         let modifiers_type_of_mapped = self.get_modifiers_type_from_mapped_type(t);
         let modifiers_type = self.get_apparent_type(modifiers_type_of_mapped);
         if !modifiers_type.flags().intersects(TypeFlags::Object) {
@@ -3025,26 +3027,35 @@ impl Checker {
     /// Whether listing the members of the unresolved mapped type `t` has nothing left to resolve but the members: it has a
     /// lazy table, its template type is known, and so are the members of the type that it maps over. In Go, asking for the
     /// names or the weakness of `t` lists its members, and what that resolves on the way decides where a circle is entered.
-    /// So these questions are only answered without the members when nothing is resolved on the way.
-    fn mapped_type_listing_is_settled(&self, t: P<Type>) -> bool {
-        let mapped_type = t.as_mapped_type().target.get().unwrap_or(t);
-        if !self.lazy_members
-            || self.members_in_progress.contains(&t)
-            || mapped_type.as_mapped_type().template_type.get().is_none()
-        {
-            return false;
+    /// So these questions are only answered without the members when nothing is resolved on the way. Nothing is settled
+    /// about a type that maps over itself, as `M<T>` does for `T extends M<T>`.
+    fn mapped_type_listing_is_settled(&self, mut t: P<Type>) -> bool {
+        let mut above = Vec::new();
+        loop {
+            let mapped_type = t.as_mapped_type().target.get().unwrap_or(t);
+            if !self.lazy_members
+                || self.members_in_progress.contains(&t)
+                || mapped_type.as_mapped_type().template_type.get().is_none()
+            {
+                return false;
+            }
+            let tables = &self.lazy_mapped_tables;
+            let Some(lazy) = tables.own.get(&t).or_else(|| tables.base_get(&t)) else {
+                return false;
+            };
+            let source = lazy.modifiers_type;
+            if source.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
+                return !self.members_in_progress.contains(&source);
+            }
+            if !source.object_flags().intersects(ObjectFlags::Mapped)
+                || source == t
+                || above.contains(&source)
+            {
+                return false;
+            }
+            above.push(t);
+            t = source;
         }
-        let Some(lazy) =
-            self.lazy_mapped_tables.own.get(&t).or_else(|| self.lazy_mapped_tables.base_get(&t))
-        else {
-            return false;
-        };
-        let source = lazy.modifiers_type;
-        if source.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
-            return !self.members_in_progress.contains(&source);
-        }
-        source.object_flags().intersects(ObjectFlags::Mapped)
-            && self.mapped_type_listing_is_settled(source)
     }
 
     /// Properties with the names of the members of the unresolved mapped type `t`: those of the type it maps over, which
