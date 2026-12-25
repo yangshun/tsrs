@@ -1187,6 +1187,9 @@ impl Checker {
 
     // checker.go:7212
     pub(crate) fn register_for_unused_identifiers_check(&mut self, node: P<Node>) {
+        if !self.reports_unused {
+            return;
+        }
         let source_file = get_source_file_of_node(node).unwrap();
         let links = self.source_file_links.get(source_file);
         links.identifier_check_nodes.borrow_mut().push(node);

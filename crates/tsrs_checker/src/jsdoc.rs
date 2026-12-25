@@ -6,6 +6,10 @@ use tsrs_diagnostics as diagnostics;
 impl Checker {
     // jsdoc.go:9
     pub(crate) fn check_unmatched_jsdoc_parameters(&mut self, node: P<Node>) {
+        // Everything found outside a JavaScript file is a suggestion.
+        if self.suggestions_unread && !ast::is_in_js_file(node) {
+            return;
+        }
         let mut jsdoc_parameters: Vec<P<Node>> = Vec::new();
         jsdoc_parameters.extend(get_all_jsdoc_tags(node).into_iter().filter(|tag| {
             if tag.kind() == Kind::JSDocParameterTag {

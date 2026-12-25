@@ -1,0 +1,12 @@
+main.ts(11,7): error TS2322: Type 'number' is not assignable to type 'string'.
+main.ts(12,39): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(12,62): error TS2322: Type 'OldType' is not assignable to type 'number'.
+main.ts(12,85): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(13,21): error TS2842: 'string' is an unused renaming of 'a'. Did you intend to use it as a type annotation?
+main.ts(17,30): error TS2842: 'number' is an unused renaming of 'a'. Did you intend to use it as a type annotation?
+main.ts(17,30): error TS7031: Binding element 'number' implicitly has an 'any' type.
+main.ts(19,55): error TS2322: Type 'string' is not assignable to type 'number'.
+main.ts(21,14): error TS2322: Type 'number' is not assignable to type 'string'.
+script.js(2,21): error TS8024: JSDoc '@param' tag has name 'missing', but there is no parameter with that name.
+script.js(3,28): error TS7006: Parameter 'present' implicitly has an 'any' type.
+script.js(5,54): error TS2362: The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.

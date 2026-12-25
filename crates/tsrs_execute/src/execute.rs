@@ -488,6 +488,9 @@ fn perform_compilation(
     if testing.is_none() && tsrs_core::fast::enabled() {
         tsrs_compiler::Checker::enable_shared_results_by_default();
     }
+    if testing.is_none() {
+        tsrs_compiler::Checker::expect_no_suggestion_readers();
+    }
     let mut program_options = ProgramOptions::new(config, host);
     program_options.leaf_files = leaf_settings.mode;
     program_options.borrow_import_names = testing.is_none();
@@ -562,6 +565,9 @@ fn perform_incremental_compilation(
     if testing.is_none() && declaration_files_unchecked(config) && tsrs_compiler::lazy_dts_allowed()
     {
         tsrs_compiler::enable_lazy_dts();
+    }
+    if testing.is_none() {
+        tsrs_compiler::Checker::expect_no_suggestion_readers();
     }
     // tsrs-only (notes/design-shared-results.md): as in `perform_compilation`.
     if testing.is_none() && tsrs_core::fast::enabled() {

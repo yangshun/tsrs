@@ -1288,7 +1288,8 @@ impl Checker {
                     self.check_type_argument_constraints(node, &type_parameters);
                 }
             }
-            let symbol = self.get_resolved_symbol_or_nil(node);
+            let symbol =
+                if self.suggestions_unread { None } else { self.get_resolved_symbol_or_nil(node) };
             if let Some(symbol) = symbol {
                 let declarations = symbol.declarations();
                 if declarations

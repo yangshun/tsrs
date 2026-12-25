@@ -3137,6 +3137,7 @@ impl Checker {
                 if access_flags.intersects(AccessFlags::ReportDeprecated)
                     && let Some(access_node) = access_node
                     && !prop.declarations().is_empty()
+                    && self.reports_deprecated_use(prop)
                     && self.is_deprecated_symbol(prop)
                     && self.is_uncalled_function_reference(access_node, prop)
                 {
@@ -4450,7 +4451,7 @@ impl Checker {
         node_for_check_write_only: Option<P<Node>>,
         is_self_type_access: bool,
     ) {
-        if !prop.flags().intersects(SymbolFlags::ClassMember) {
+        if !self.reports_unused || !prop.flags().intersects(SymbolFlags::ClassMember) {
             return;
         }
         let Some(value_declaration) = prop.value_declaration() else {

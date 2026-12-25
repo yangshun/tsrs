@@ -1141,6 +1141,10 @@ pub struct Checker {
     pub(crate) dead_return_budget: Option<u32>,
     /// `TSRS_SHARED_RESULTS` (sharedresults.rs; off by default, a research prototype).
     pub(crate) shared_results: crate::sharedresults::SharedResultsMode,
+    /// tsrs-only: nothing reads this checker's suggestion diagnostics (`Checker::expect_no_suggestion_readers`).
+    pub(crate) suggestions_unread: bool,
+    /// tsrs-only: the unused-identifier checks run (an option asks for them, or a suggestion can be read).
+    pub(crate) reports_unused: bool,
     pub(crate) shared_track: Box<crate::sharedresults::Track>,
     /// Calls of `add_diagnostic` and `add_suggestion_diagnostic`, duplicates included (wrapping): the inference memo
     /// stores only walks that added none.
@@ -1743,6 +1747,8 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         infer_memo: crate::infermemo::InferMemo::new(),
         dead_return_budget: crate::deadreturn::dead_return_budget(),
         shared_results,
+        suggestions_unread: suggestions_unread(),
+        reports_unused: reports_unused(compiler_options),
         shared_track,
         diagnostic_adds: 0,
         too_complex_reports: 0,
@@ -2315,6 +2321,8 @@ impl Checker {
             infer_memo: crate::infermemo::InferMemo::new(),
             dead_return_budget: crate::deadreturn::dead_return_budget(),
             shared_results,
+            suggestions_unread: suggestions_unread(),
+            reports_unused: base.reports_unused,
             shared_track,
             // A fork's history is the seed's, then its own (`fork`): it continues the seed's TS2590 bookkeeping and
             // shares its tuple element type parameters (frozen types).
@@ -3468,6 +3476,38 @@ impl Checker {
         );
         self.get_global_class_field_decorator_context_type_cache = Some(t);
         t
+    }
+}
+
+/// Set by the CLI (`Checker::expect_no_suggestion_readers`).
+static SUGGESTIONS_UNREAD: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn reports_unused(options: P<CompilerOptions>) -> bool {
+    options.no_unused_locals.is_true()
+        || options.no_unused_parameters.is_true()
+        || !suggestions_unread()
+}
+
+fn suggestions_unread() -> bool {
+    // Relaxed: set before the program and its checkers exist.
+    SUGGESTIONS_UNREAD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+impl Checker {
+    /// Tells the checkers created from here on that nobody will ask for suggestion diagnostics, so that they need not
+    /// look for what only a suggestion reports (deprecated names, `JSDoc` parameters in `TypeScript` files). A one-shot
+    /// compilation of the command line calls it before it creates its program; the language server, the API, the linter
+    /// and the test harnesses don't.
+    pub fn expect_no_suggestion_readers() {
+        SUGGESTIONS_UNREAD.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether a use of `symbol` has to be checked for deprecation: the answer only makes a suggestion. For a symbol with
+    /// several declarations finding it can late-bind the symbol's parent, which has to happen when it does in Go.
+    #[inline]
+    pub(crate) fn reports_deprecated_use(&self, symbol: P<Symbol>) -> bool {
+        !self.suggestions_unread || symbol.declarations().len() > 1
     }
 }
 

@@ -718,6 +718,11 @@ impl Checker {
 
     // checker.go:1540
     pub(crate) fn symbol_referenced(&mut self, symbol: P<Symbol>, meaning: SymbolFlags) {
+        // Without the unused-identifier checks only `check_unused_renamed_binding_elements` reads the record, for
+        // names bound in parameters.
+        if !self.reports_unused && !symbol.flags().intersects(SymbolFlags::FunctionScopedVariable) {
+            return;
+        }
         self.symbol_reference_links.add_reference_kinds(symbol, meaning);
     }
 

@@ -693,6 +693,7 @@ impl Checker {
         let target_symbol = self.resolve_alias_with_deprecation_check(local_or_export_symbol, node);
         let has_declarations = !target_symbol.declarations().is_empty();
         if has_declarations
+            && self.reports_deprecated_use(target_symbol)
             && self.is_deprecated_symbol(target_symbol)
             && self.is_uncalled_function_reference(node, target_symbol)
         {
@@ -1220,7 +1221,8 @@ impl Checker {
             }
             Some(prop) => {
                 let target_prop_symbol = self.resolve_alias_with_deprecation_check(prop, right);
-                if self.is_deprecated_symbol(target_prop_symbol)
+                if self.reports_deprecated_use(target_prop_symbol)
+                    && self.is_deprecated_symbol(target_prop_symbol)
                     && self.is_uncalled_function_reference(node, target_prop_symbol)
                     && !target_prop_symbol.declarations().is_empty()
                 {
