@@ -21,7 +21,10 @@ impl Eq for Number {}
 impl Hash for Number {
     fn hash<H: Hasher>(&self, state: &mut H) {
         let f = if self.0 == 0.0 { 0.0 } else { self.0 };
-        f.to_bits().hash(state);
+        // The bits of small integers differ only in the upper half, and a multiplication, which is what `FxHasher` does,
+        // carries nothing down from there: they all got the same tag in a hash table.
+        let bits = f.to_bits();
+        (bits ^ (bits >> 32)).hash(state);
     }
 }
 
