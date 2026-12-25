@@ -30,6 +30,48 @@ impl FlowState {
     fn initial(&self) -> P<Type> {
         self.initial_type.get().unwrap()
     }
+
+    /// The identifier the reference starts with (`a` in `a.b[0]`), if it is one or a chain of accesses to one.
+    #[inline]
+    fn root_identifier(&self) -> Option<&'static Identifier> {
+        match self.reference_root.get() {
+            ReferenceRoot::Unknown => {}
+            ReferenceRoot::Identifier(root) => return Some(root),
+            ReferenceRoot::Other => return None,
+        }
+        let mut node = self.ref_node();
+        let root = loop {
+            node = match node.kind() {
+                Kind::PropertyAccessExpression => node.as_property_access_expression().expression,
+                Kind::ElementAccessExpression => node.as_element_access_expression().expression,
+                Kind::Identifier => break Some(node.as_identifier()),
+                _ => break None,
+            };
+        };
+        self.reference_root.set(root.map_or(ReferenceRoot::Other, ReferenceRoot::Identifier));
+        root
+    }
+
+    /// Whether `node` declares a name that the reference does not start with. Neither `is_matching_reference` nor
+    /// `contains_matching_reference` then holds: a declaration can only match the identifier a reference starts with,
+    /// and only by name. Most nodes a walk passes in long functions and files are such declarations.
+    #[inline]
+    fn is_declaration_of_another_name(&self, node: P<Node>) -> bool {
+        let name = match node.kind() {
+            Kind::VariableDeclaration => node.as_variable_declaration().name,
+            Kind::BindingElement => match node.as_binding_element().name {
+                Some(name) => name,
+                None => return false,
+            },
+            _ => return false,
+        };
+        if name.kind() != Kind::Identifier {
+            return false;
+        }
+        let Some(root) = self.root_identifier() else { return false };
+        let name = name.as_identifier();
+        name.text_len() != root.text_len() || name.text() != root.text()
+    }
 }
 
 fn flow_type_of(t: P<Type>) -> FlowType {
@@ -94,6 +136,7 @@ impl Checker {
         f.memo_faithful.set(false);
         f.impure_shared.set(0);
         f.reduce_depth.set(0);
+        f.reference_root.set(ReferenceRoot::Unknown);
         f.next.set(self.free_flow_state);
         self.free_flow_state = Some(f);
     }
@@ -812,9 +855,10 @@ impl Checker {
     // flow.go:220
     fn get_type_at_flow_assignment(&mut self, f: P<FlowState>, flow: P<FlowNode>) -> FlowType {
         let node = flow.node().unwrap();
+        let may_match = !f.is_declaration_of_another_name(node);
         // Assignments only narrow the computed type if the declared type is a union type. Thus, we
         // only need to evaluate the assigned type if the declared type is a union type.
-        if self.is_matching_reference(f.ref_node(), node) {
+        if may_match && self.is_matching_reference(f.ref_node(), node) {
             if !self.is_reachable_flow_node(flow) {
                 return flow_type_of(self.unreachable_never_type);
             }
@@ -852,7 +896,7 @@ impl Checker {
         // may be an assignment to a left hand part of the reference. For example, for a
         // reference 'x.y.z', we may be at an assignment to 'x.y' or 'x'. In that case,
         // return the declared type.
-        if self.contains_matching_reference(f.ref_node(), node) {
+        if may_match && self.contains_matching_reference(f.ref_node(), node) {
             if !self.is_reachable_flow_node(flow) {
                 return flow_type_of(self.unreachable_never_type);
             }

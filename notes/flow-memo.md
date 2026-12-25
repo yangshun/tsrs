@@ -96,6 +96,18 @@ Peak memory moved by less than 0.5%.
 The cost is paid per walk and per frame: computing the key, the bookkeeping and the stores. It pays off where
 functions are long and mention the same variables often. It is neutral on code made of short functions.
 
+## What is left: first walks and references without a key (2026-12-25)
+
+Instructions for the whole run, one checker, default mode, x86-64 under qemu-user, output identical. The generated
+programs are those of notes/perf-scaling-sweep.md.
+
+**Declarations of other names.** Most nodes that a walk passes in a long function or file declare a name that has
+nothing to do with the reference. For each of them `is_matching_reference` and `contains_matching_reference` compared
+symbols. A declaration can only match the identifier that the reference starts with, and that only by name, so the names
+are compared first (`is_declaration_of_another_name`). 3,000 statements that each read a table: -69.6%; records of
+records: -59.9%; 400 destructured names: -11.8%; a class with 600 properties assigned in its constructor: +2.9%.
+Projects: webpack -0.54%, sentry -0.22%, vscode -0.11%, mui-docs, xstate-main and typeorm 0.0 to +0.1%.
+
 ## To reproduce in Go
 
 Hook `getTypeAtFlowNode`: compute the extended key once per `getFlowTypeOfReference` (only for the shapes above), keep

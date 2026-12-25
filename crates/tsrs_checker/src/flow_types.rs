@@ -22,6 +22,16 @@ pub struct SharedFlow {
     pub(crate) flags: u8,
 }
 
+/// What a reference starts with (`FlowState::root_identifier`).
+#[derive(Clone, Copy, Default)]
+pub(crate) enum ReferenceRoot {
+    /// No walk has asked yet.
+    #[default]
+    Unknown,
+    Identifier(&'static ast::Identifier),
+    Other,
+}
+
 /// Arena handle (`P<FlowState>`), pooled through `Checker::free_flow_state` like Go.
 #[derive(Default)]
 pub struct FlowState {
@@ -34,6 +44,7 @@ pub struct FlowState {
     pub(crate) shared_flow_start: Cell<usize>,
     pub(crate) reduce_labels: RefCell<Vec<P<ast::FlowReduceLabelData>>>,
     pub(crate) next: Cell<Option<P<FlowState>>>,
+    pub(crate) reference_root: Cell<ReferenceRoot>,
     // Flow memo (flowmemo.rs), per walk.
     /// The memo key; `memo_key_state` is 0 before it is computed, 1 if the reference has none, 2 if `memo_key` is it.
     pub(crate) memo_key: Cell<u128>,
