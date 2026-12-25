@@ -3840,8 +3840,11 @@ impl Checker {
             let clauses = node.as_switch_statement().case_block.as_case_block().clauses.nodes();
             let mut types = Vec::with_capacity(clauses.len());
             types.extend(clauses.iter().map(|&clause| self.get_type_of_switch_clause(clause)));
+            // (The type of a case can come back to this switch.)
+            let previous =
+                links.switch_types_computed.replace(true).then(|| links.switch_types.get());
             links.switch_types.set(alloc_vec(types));
-            links.switch_types_computed.set(true);
+            self.note_replaced(previous, links.switch_types.get());
         }
         links.switch_types.get().to_vec()
     }
@@ -3904,7 +3907,7 @@ impl Checker {
             }
             if effects_signature.replace(signature).is_some_and(|inner| Some(inner) != signature) {
                 // A re-entrant call cached another answer first; what was computed from it is stale.
-                self.reachable_flow_nodes.clear();
+                self.forget_reachable_flow_nodes();
             }
         }
         if signature == Some(self.unknown_signature) {
@@ -4547,17 +4550,30 @@ impl Checker {
     // flow.go:2513
     pub(crate) fn is_reachable_flow_node(&mut self, flow: P<FlowNode>) -> bool {
         let mut walk = ReachabilityWalk::default();
+        let cycles = self.resolution_cycles;
         let result =
             self.is_reachable_flow_node_worker(&mut walk, flow, false /*noCacheCheck*/, None);
+        // What a walk finds that asked for a type while it was being computed can be different later.
+        let by_chance = walk.by_chance || self.resolution_cycles != cycles;
         self.last_flow_node = Some(flow);
         self.last_flow_node_reachable = result;
-        self.flow_memo.last_reachable_by_chance = walk.by_chance;
+        self.flow_memo.last_reachable_by_chance = by_chance;
         if walk.by_chance {
             self.flow_memo.taint(0);
-        } else if result {
+        }
+        if result && !by_chance {
             self.reachable_flow_nodes.add(flow);
         }
         result
+    }
+
+    /// Forgets which flow nodes are reachable, and what was computed from that, except Go's own tables: an answer that a
+    /// request had cached while the same one was computed is replaced.
+    #[cold]
+    fn forget_reachable_flow_nodes(&mut self) {
+        self.reachable_flow_nodes.clear();
+        self.flow_memo.last_reachable_by_chance = true;
+        self.forget_answers();
     }
 
     /// `reduce_labels` is `None` until the walk passes a reduce label, then Go's stack of them without the ones whose
@@ -4609,7 +4625,10 @@ impl Checker {
                             walk, flow, true, /*noCacheCheck*/
                             None,
                         );
-                        self.flow_node_reachable.insert(flow, reachable);
+                        let previous = self.flow_node_reachable.insert(flow, reachable);
+                        if previous.is_some_and(|previous| previous != reachable) {
+                            self.forget_reachable_flow_nodes();
+                        }
                         return reachable;
                     }
                 }

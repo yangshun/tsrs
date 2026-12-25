@@ -1004,7 +1004,8 @@ impl Checker {
         let links = self.declared_type_links.get(symbol);
         if links.declared_type.get().is_none() {
             let resolved = self.resolve_alias(symbol);
-            links.declared_type.set(Some(self.get_declared_type_of_symbol(resolved)));
+            let t = self.get_declared_type_of_symbol(resolved);
+            self.remember_type(&links.declared_type, t);
         }
         links.declared_type.get().unwrap()
     }
@@ -2273,9 +2274,14 @@ impl Checker {
                     combined_flags = self.get_generic_object_flags(d.base_type.get().unwrap())
                         | self.get_generic_object_flags(d.constraint.get().unwrap());
                 }
-                t.object_flags.set(
-                    t.object_flags_lazy() | ObjectFlags::IsGenericTypeComputed | combined_flags,
-                );
+                let flags = t.object_flags_lazy();
+                t.object_flags.set(flags | ObjectFlags::IsGenericTypeComputed | combined_flags);
+                if flags.intersects(ObjectFlags::IsGenericTypeComputed)
+                    && !flags.contains(combined_flags)
+                {
+                    // Testing a constituent came back to the type and found it less generic.
+                    self.forget_answers();
+                }
             }
             return t.object_flags_lazy() & ObjectFlags::IsGenericType;
         }

@@ -2159,7 +2159,9 @@ impl Checker {
             self.alias_cache_blockers += 1;
             let (exports, type_only_export_star_map) =
                 self.get_exports_of_module_worker(Some(module_symbol));
+            let previous = links.resolved_exports.get();
             links.resolved_exports.set(Some(exports));
+            self.note_replaced(previous, exports);
             match type_only_export_star_map {
                 // A cached barrel's map, which other modules' links can share too (nothing writes to it).
                 Some(TypeOnlyLayer::Shared(m)) => links.type_only_export_star_map.set_ref(Some(m)),
@@ -2722,7 +2724,10 @@ impl Checker {
                 // When the target is a pure alias, we transitively resolve and propagate any typeOnlyDeclaration
                 target = Some(self.resolve_indirection_alias(symbol, target.unwrap()));
             }
-            links.alias_target.set(Some(target.unwrap_or(self.unknown_symbol)));
+            // (Finding the target can evaluate the initializer of an `export =` variable, which can come back here.)
+            let target = target.unwrap_or(self.unknown_symbol);
+            let previous = links.alias_target.replace(Some(target));
+            self.note_replaced(previous, target);
             if !self.pop_type_resolution() {
                 let name = self.symbol_to_string(symbol);
                 self.error(
@@ -2731,6 +2736,7 @@ impl Checker {
                     &[&name],
                 );
                 links.alias_target.set(Some(self.unknown_symbol));
+                self.note_replaced(Some(target), self.unknown_symbol);
             }
             self.alias_cache_blockers -= 1;
         }
@@ -2910,7 +2916,9 @@ impl Checker {
             } else {
                 self.get_intersection_type(deferred.write_constituents.get())
             };
+            let previous = links.write_type();
             links.set_write_type(Some(t));
+            self.note_replaced(previous, t);
         }
         links.write_type().unwrap()
     }
@@ -3128,7 +3136,9 @@ impl Checker {
         if links.write_type().is_none() {
             let target_type = self.get_write_type_of_symbol(links.target().unwrap()).unwrap();
             let t = self.instantiate_type(target_type, links.mapper());
+            let previous = links.write_type();
             links.set_write_type(Some(t));
+            self.note_replaced(previous, t);
         }
         links.write_type().unwrap()
     }

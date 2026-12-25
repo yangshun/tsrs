@@ -1645,8 +1645,11 @@ impl Checker {
             }
             if self.pop_type_resolution() {
                 if d.resolved_type_arguments.get().is_none() {
-                    let instantiated = self.instantiate_types(&type_arguments, d.mapper.get());
-                    d.resolved_type_arguments.set(Some(alloc_vec(instantiated)));
+                    let instantiated =
+                        alloc_vec(self.instantiate_types(&type_arguments, d.mapper.get()));
+                    let previous = d.resolved_type_arguments.get();
+                    d.resolved_type_arguments.set(Some(instantiated));
+                    self.note_replaced(previous, instantiated);
                 }
             } else {
                 if d.resolved_type_arguments.get().is_none() {
@@ -2808,7 +2811,9 @@ impl Checker {
                     }
                 }
                 let type_parameters = alloc_vec(type_parameters);
+                let previous = links.outer_type_parameters();
                 links.set_outer_type_parameters(Some(type_parameters));
+                self.note_replaced(previous, type_parameters);
                 type_parameters
             };
         if type_parameters.is_empty() {

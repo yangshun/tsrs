@@ -891,7 +891,7 @@ impl Checker {
         };
         if jsx_factory_symbol.name() == REACT_NAMES.fragment {
             let t = self.get_type_of_symbol(jsx_factory_symbol);
-            links.jsx_fragment_type.set(Some(t));
+            self.remember_type(&links.jsx_fragment_type, t);
             return t;
         }
         let mut resolved_alias = jsx_factory_symbol;
@@ -904,7 +904,7 @@ impl Checker {
             self.get_symbol(react_exports, REACT_NAMES.fragment, SymbolFlags::BlockScopedVariable);
         if let Some(type_symbol) = type_symbol {
             let t = self.get_type_of_symbol(type_symbol);
-            links.jsx_fragment_type.set(Some(t));
+            self.remember_type(&links.jsx_fragment_type, t);
         } else {
             links.jsx_fragment_type.set(Some(self.error_type));
         }
@@ -1888,7 +1888,7 @@ impl Checker {
         let symbol = self.get_intrinsic_tag_symbol(node);
         if links.jsx_flags.get().intersects(JsxFlags::IntrinsicNamedElement) {
             let t = self.get_type_of_symbol(symbol.unwrap());
-            links.resolved_jsx_element_attributes_type.set(Some(t));
+            self.remember_type(&links.resolved_jsx_element_attributes_type, t);
             return links.resolved_jsx_element_attributes_type.get();
         }
         if links.jsx_flags.get().intersects(JsxFlags::IntrinsicIndexedElement) {

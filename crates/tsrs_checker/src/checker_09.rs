@@ -2122,8 +2122,8 @@ impl Checker {
             if let Some(result) = result
                 && context.is_none()
             {
-                self.cached_types
-                    .insert(CachedTypeKey { kind: CachedTypeKind::Widened, type_id: t.id }, result);
+                let key = CachedTypeKey { kind: CachedTypeKind::Widened, type_id: t.id };
+                self.cache_type(key, result);
             }
             return result.unwrap_or(t);
         }
@@ -2424,7 +2424,9 @@ impl Checker {
                     links.set_write_type(write_type);
                 } else {
                     let t = self.get_type_of_accessors(symbol);
+                    let previous = links.write_type();
                     links.set_write_type(Some(t));
+                    self.note_replaced(previous, t);
                 }
             }
         }
@@ -2827,7 +2829,7 @@ impl Checker {
             && t.flags().intersects(TypeFlags::Intersection)
             && let Some(props) = self.properties_of_settled_intersection(t)
         {
-            d.set_resolved_properties(Some(props));
+            self.replace_resolved_properties(t, props);
         }
         if d.resolved_properties().is_none() {
             let mut checked: FxHashSet<&'static str> = FxHashSet::default();
@@ -2868,9 +2870,18 @@ impl Checker {
                     }
                 }));
             }
-            d.set_resolved_properties(Some(alloc_vec(props)));
+            self.replace_resolved_properties(t, alloc_vec(props));
         }
         d.resolved_properties().unwrap()
+    }
+
+    /// Caches the properties of a union or intersection type. Making them can have come back to the type and cached a
+    /// list with properties that are replaced since.
+    fn replace_resolved_properties(&mut self, t: P<Type>, props: &'static [P<Symbol>]) {
+        let d = t.as_union_or_intersection_type();
+        let previous = d.resolved_properties();
+        d.set_resolved_properties(Some(props));
+        self.note_replaced(previous, props);
     }
 
     // checker.go:19231

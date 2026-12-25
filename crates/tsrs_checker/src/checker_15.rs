@@ -320,6 +320,8 @@ impl Checker {
             }
         }
         if decorator_signature.get() == Some(self.any_signature) {
+            // No signature, or a stand-in for the one that is being made.
+            self.flow_memo.taint(0);
             return None;
         }
         decorator_signature.get()
@@ -527,6 +529,8 @@ impl Checker {
             }
         }
         if decorator_signature.get() == Some(self.any_signature) {
+            // No signature, or a stand-in for the one that is being made.
+            self.flow_memo.taint(0);
             return None;
         }
         decorator_signature.get()

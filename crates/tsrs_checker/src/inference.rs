@@ -1786,10 +1786,12 @@ impl Checker {
             return Some(cached);
         }
         let t = self.create_reverse_mapped_type(source, target, constraint);
-        // Go also stores a nil result, which reads back as a miss; not storing it is equivalent.
         if let Some(t) = t {
             let previous = self.reverse_homomorphic_mapped_cache.insert(key, t);
             self.note_replaced(previous, t);
+        } else if self.reverse_homomorphic_mapped_cache.remove(&key).is_some() {
+            // Go also stores a nil result, which reads back as a miss, over what a request made meanwhile has stored.
+            self.forget_answers();
         }
         t
     }

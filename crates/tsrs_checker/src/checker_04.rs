@@ -3427,8 +3427,11 @@ impl Checker {
             // types from the control flow analysis.
             if self.flow_loop_stack.is_empty() {
                 links.resolved_signature.set(Some(result));
-            } else {
-                links.resolved_signature.set(cached);
+            } else if links.resolved_signature.replace(cached) != Some(self.resolving_signature)
+                && cached != Some(result)
+            {
+                // What read the answer of the inner resolution would now compute it again.
+                self.forget_answers();
             }
         }
         result

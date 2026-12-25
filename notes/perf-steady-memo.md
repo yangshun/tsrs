@@ -73,3 +73,28 @@ asked for from the initializers of those properties, with the memo on, off and i
 Three simpler generators had found nothing in several thousand programs. With single guards of the memo switched off,
 those three noticed 4 of 13, so finding nothing had meant little. mikro-orm, one checker: 55.981 -> 55.920 Ginstr in
 default mode, 45.167 -> 45.119 with `--fast`, so the extra clearing costs nothing.
+
+### The rest of the list
+
+Every cached field, flag and table of the checker was then compared with Go's, one by one, for the same shape: computed
+first, set afterwards, and computing it can run code that asks for it again. About 90 setters were already covered,
+set once, or harmless. These were not, and a program with a wrong or lost error was found for each (most also in
+53c59aa): effects signatures, clause types of a switch, whether a property is a discriminant, the target of an alias, type
+predicates, the key property of a union, enum relations, reachable flow nodes, generic flags, deferred type arguments
+(`replaced-cached-answers`), combined properties of unions and intersections (`combined-property-made-twice`). Without
+such a program: write types, JSX fragment and attribute types, resolved exports, minimum argument counts, property lists of
+unions and intersections, intersections with a type variable, widened types, outer type parameters, import attributes.
+Four cases need more than `note_replaced`:
+
+- The last flow node asked about (`last_flow_node`) is overwritten by every question, so an answer found while a type was
+  being computed is marked as one that depends on chance (`last_reachable_by_chance`).
+- Whether an intersection is normalized is not cached in Go. The bit is only kept once the members of its anonymous
+  constituents are resolved (`intersection-normalized-while-resolved`, wrong in 53c59aa too).
+- The never check that does not create the combined property left the inner request's property in the cache for good
+  (notes/perf-reduced-intersections.md).
+- Whether a parameter's initializer contains undefined is answered with yes, and not cached, when that goes in a circle:
+  the outer answer is as provisional as the inner one. It is the only one of the 13 circular resolutions that is not
+  cached then.
+
+The pattern to test with: a static or namespace variable without an annotation whose initializer calls a function with an
+arrow. The arrow asks again, sees `any`, and the declared return type of the call gives the variable another type.

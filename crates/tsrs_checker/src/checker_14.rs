@@ -491,11 +491,23 @@ impl Checker {
             return flags.intersects(ObjectFlags::ShouldNormalize);
         }
         let result = self.should_normalize_intersection_worker(t);
-        t.object_flags.set(
-            t.object_flags_lazy()
-                | ObjectFlags::ShouldNormalizeComputed
-                | if result { ObjectFlags::ShouldNormalize } else { ObjectFlags::None },
-        );
+        // tsgo tests the constituents every time. An anonymous type can turn out to be empty when its members are
+        // resolved, and looks empty while they are.
+        let types = t.types();
+        if !types.iter().any(|t| t.flags().intersects(TypeFlags::Instantiable))
+            || types.iter().all(|t| {
+                let flags = t.object_flags_lazy();
+                !flags.intersects(ObjectFlags::Anonymous)
+                    || flags.intersects(ObjectFlags::MembersResolved)
+                        && !self.members_in_progress.contains(t)
+            })
+        {
+            t.object_flags.set(
+                t.object_flags_lazy()
+                    | ObjectFlags::ShouldNormalizeComputed
+                    | if result { ObjectFlags::ShouldNormalize } else { ObjectFlags::None },
+            );
+        }
         result
     }
 

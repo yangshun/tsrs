@@ -580,7 +580,7 @@ impl Checker {
                         );
                         reporter(self, &diagnostics::PROPERTY_0_IS_MISSING_IN_TYPE_1, &[&a, &b]);
                     }
-                    self.enum_relation.insert(key, RelationComparisonResult::Failed);
+                    self.remember_enum_relation(key, RelationComparisonResult::Failed);
                     return false;
                 }
                 let target_property = target_property.unwrap();
@@ -608,7 +608,7 @@ impl Checker {
                                 &[&a, &b, &c, &d],
                             );
                         }
-                        self.enum_relation.insert(key, RelationComparisonResult::Failed);
+                        self.remember_enum_relation(key, RelationComparisonResult::Failed);
                         return false;
                     }
                     // At this point we know that at least one of the values is 'undefined'.
@@ -631,14 +631,21 @@ impl Checker {
                                 &[&a, &b, &c],
                             );
                         }
-                        self.enum_relation.insert(key, RelationComparisonResult::Failed);
+                        self.remember_enum_relation(key, RelationComparisonResult::Failed);
                         return false;
                     }
                 }
             }
         }
-        self.enum_relation.insert(key, RelationComparisonResult::Succeeded);
+        self.remember_enum_relation(key, RelationComparisonResult::Succeeded);
         true
+    }
+
+    /// `c.enumRelation[key] = result`. A failure is computed again to report it, and can turn out to be a success: the
+    /// first time, the values of some members were not known yet.
+    fn remember_enum_relation(&mut self, key: EnumRelationKey, result: RelationComparisonResult) {
+        let previous = self.enum_relation.insert(key, result);
+        self.note_replaced(previous, result);
     }
 
     // relater.go:339
@@ -2494,14 +2501,25 @@ impl Checker {
         }
         if !prop.check_flags().intersects(CheckFlags::IsDiscriminantComputed) {
             prop.set_check_flags(prop.check_flags() | CheckFlags::IsDiscriminantComputed);
-            if prop.check_flags().contains(CheckFlags::NonUniformAndLiteral) && {
+            if prop.check_flags().contains(CheckFlags::NonUniformAndLiteral) {
+                self.flow_memo.open_discriminants.push(prop);
                 let prop_type = self.get_type_of_symbol(prop);
-                !self.is_generic_type(prop_type)
-            } {
-                prop.set_check_flags(prop.check_flags() | CheckFlags::IsDiscriminant);
+                let discriminant = !self.is_generic_type(prop_type);
+                self.flow_memo.open_discriminants.pop();
+                if discriminant {
+                    prop.set_check_flags(prop.check_flags() | CheckFlags::IsDiscriminant);
+                }
             }
         }
-        prop.check_flags().intersects(CheckFlags::IsDiscriminant)
+        if prop.check_flags().intersects(CheckFlags::IsDiscriminant) {
+            return true;
+        }
+        if !self.flow_memo.open_discriminants.is_empty()
+            && self.flow_memo.open_discriminants.contains(&prop)
+        {
+            self.flow_memo.taint(0);
+        }
+        false
     }
 
     // relater.go:1096
@@ -2526,6 +2544,10 @@ impl Checker {
         let u = t.as_union_type();
         if u.key_property_name().is_empty() {
             let (key_property_name, constituent_map) = self.compute_key_property_name_and_map(t);
+            if !u.key_property_name().is_empty() {
+                // Computing it came back to the union and cached what the types of the moment gave.
+                self.forget_answers();
+            }
             u.set_key_property_name(alloc_str(&key_property_name));
             // An empty map stands for Go's nil map (mapTypesByKeyProperty never returns an empty non-nil map).
             if constituent_map.is_empty() {
@@ -2925,7 +2947,9 @@ impl Checker {
         if !check_flags.intersects(CheckFlags::SyntheticProperty) {
             return false;
         }
-        if !check_flags.intersects(CheckFlags::IsDiscriminantComputed) {
+        if !check_flags.intersects(CheckFlags::IsDiscriminantComputed)
+            || self.flow_memo.open_discriminants.contains(&prop)
+        {
             return true;
         }
         if !check_flags.intersects(CheckFlags::IsDiscriminant) {
@@ -3796,7 +3820,9 @@ impl Checker {
                 }
                 min_argument_count = i;
             }
+            let previous = signature.resolved_min_argument_count.get();
             signature.resolved_min_argument_count.set(Some(min_argument_count));
+            self.note_replaced(previous, min_argument_count);
         }
         signature.resolved_min_argument_count.get().unwrap()
     }
@@ -4180,6 +4206,13 @@ impl Checker {
         format!("arg_{index}")
     }
 
+    /// Caches the type predicate of a signature, whose computation can have come back to the signature and cached none.
+    fn replace_type_predicate(&mut self, sig: P<Signature>, predicate: P<TypePredicate>) {
+        let previous = sig.resolved_type_predicate(self.no_type_predicate);
+        sig.set_resolved_type_predicate(Some(predicate), self.no_type_predicate);
+        self.note_replaced(previous, predicate);
+    }
+
     // relater.go:2049
     pub fn get_type_predicate_of_signature(
         &mut self,
@@ -4193,21 +4226,21 @@ impl Checker {
                         target_type_predicate,
                         sig.mapper.get().unwrap(),
                     );
-                    sig.set_resolved_type_predicate(Some(predicate), self.no_type_predicate);
+                    self.replace_type_predicate(sig, predicate);
                 }
             } else if let Some(composite) = sig.composite() {
                 let predicate = self.get_union_or_intersection_type_predicate(
                     composite.signatures.get(),
                     composite.is_union.get(),
                 );
-                sig.set_resolved_type_predicate(predicate, self.no_type_predicate);
+                self.replace_type_predicate(sig, predicate.unwrap_or(self.no_type_predicate));
             } else if let Some(declaration) = sig.declaration() {
                 let type_node = declaration.type_node();
                 if let Some(type_node) = type_node {
                     if is_type_predicate_node(type_node) {
                         let predicate =
                             self.create_type_predicate_from_type_predicate_node(type_node, sig);
-                        sig.set_resolved_type_predicate(Some(predicate), self.no_type_predicate);
+                        self.replace_type_predicate(sig, predicate);
                     }
                 } else if is_function_like_declaration(declaration)
                     && sig

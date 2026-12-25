@@ -2026,7 +2026,7 @@ impl Checker {
                     | ObjectFlags::ObjectLiteral
                     | ObjectFlags::NonInferrableType,
             );
-            links.resolved_type.set(Some(t));
+            self.remember_type(&links.resolved_type, t);
         }
         links.resolved_type.get().unwrap()
     }

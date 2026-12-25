@@ -939,6 +939,8 @@ impl Checker {
             let contains_undefined = self.has_type_facts(initializer_type, TypeFacts::IsUndefined);
             if !self.pop_type_resolution() {
                 self.report_circularity_error(declaration.symbol().unwrap());
+                // This answer is not cached, and the next time there may be no circle (flow memo).
+                self.flow_memo.taint(0);
                 return true;
             }
             if !links.flags.get().intersects(NodeCheckFlags::InitializerIsUndefinedComputed) {

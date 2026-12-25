@@ -1071,7 +1071,8 @@ impl Checker {
             // tsrs-only: not cached when a TS2590 was reported below (a split, a restart or an inner intersection
             // returned the error type; `too_complex_since`).
             if !self.too_complex_since(too_complex_before) {
-                self.intersection_types.insert(key, r);
+                let previous = self.intersection_types.insert(key, r);
+                self.note_replaced(previous, r);
             }
             result = Some(r);
         }
@@ -4126,7 +4127,12 @@ impl Checker {
             constraint = Some(self.circular_constraint_type);
         }
         let constraint = constraint.unwrap_or(self.no_constraint_type);
-        if self.resolved_base_constraint_of(t).is_none() {
+        let resolved = self.resolved_base_constraint_of(t);
+        if resolved.is_some_and(|resolved| resolved != constraint) {
+            // Computing it came back to the type and cached another one, which later requests get.
+            self.flow_memo.taint(0);
+        }
+        if resolved.is_none() {
             match t.try_as_constrained_type() {
                 Some(constrained) => constrained.resolved_base_constraint.set(Some(constraint)),
                 None if t.flags().intersects(TypeFlags::Intersection) => {

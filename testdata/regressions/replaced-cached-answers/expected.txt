@@ -1,0 +1,57 @@
+alias-target.ts(5,7): error TS7022: 'v' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+alias-target.ts(5,19): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+alias-target.ts(6,1): error TS1203: Export assignment cannot be used when targeting ECMAScript modules. Consider using 'export default' or another module format instead.
+alias.ts(2,10): error TS2303: Circular definition of import alias 'A'.
+alias.ts(2,10): error TS2305: Module '"./alias-target"' has no exported member 'A'.
+alias.ts(9,14): error TS7022: 'w' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+enum-relation.ts(4,57): error TS2367: This comparison appears to be unintentional because the types 'A.E' and 'B.E' have no overlap.
+enum-relation.ts(9,22): error TS2367: This comparison appears to be unintentional because the types 'boolean | E' and 'E' have no overlap.
+enum-relation.ts(9,46): error TS2365: Operator '<' cannot be applied to types 'string' and 'number'.
+generic-flags.ts(3,15): error TS2536: Type '"a" | "b"' cannot be used to index type 'T'.
+generic-flags.ts(4,15): error TS2536: Type '"a" | "b"' cannot be used to index type 'T'.
+generic-flags.ts(5,15): error TS2536: Type '"a" | "b"' cannot be used to index type 'T'.
+generic-flags.ts(6,15): error TS2536: Type '"a" | "b"' cannot be used to index type 'T'.
+generic-flags.ts(9,24): error TS2322: Type '0 extends 1 & T["mode"] ? K : T[K] extends { fast: 1; } ? X : never' is not assignable to type 'string | number | symbol'.
+  Type 'K | (T[K] extends { fast: 1; } ? X : never)' is not assignable to type 'string | number | symbol'.
+    Type 'T[K] extends { fast: 1; } ? X : never' is not assignable to type 'string | number | symbol'.
+      Type 'X' is not assignable to type 'string | number | symbol'.
+generic-flags.ts(9,38): error TS2536: Type '"mode"' cannot be used to index type 'T'.
+generic-flags.ts(9,54): error TS2536: Type 'K' cannot be used to index type 'T'.
+generic-flags.ts(15,16): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+generic-flags.ts(15,30): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+generic-flags.ts(20,11): error TS2322: Type 'At5<U>' is not assignable to type 'number'.
+  Type 'string' is not assignable to type 'number'.
+key-property.ts(5,18): error TS1360: Type '{ kind: "k0"; }' does not satisfy the expected type 'U'.
+  Property 'prototype' is missing in type '{ kind: "k0"; }' but required in type 'typeof A0'.
+key-property.ts(7,19): error TS7022: 'kind' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+key-property.ts(7,33): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+key-property.ts(7,67): error TS2365: Operator '<' cannot be applied to types 'U' and 'number'.
+key-property.ts(7,67): error TS2365: Operator '<' cannot be applied to types 'typeof A0' and 'number'.
+parameter-initializer.ts(3,12): error TS2502: 'x' is referenced directly or indirectly in its own type annotation.
+parameter-initializer.ts(3,36): error TS2373: Parameter 'x' cannot reference identifier 'g' declared after it.
+parameter-initializer.ts(3,45): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+parameter-initializer.ts(3,59): error TS7022: 'y' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+parameter-initializer.ts(8,9): error TS2322: Type 'string' is not assignable to type 'number'.
+reachable-last.ts(7,3): error TS2454: Variable 'z' is used before being assigned.
+reachable-last.ts(9,5): error TS2454: Variable 'fail1' is used before being assigned.
+reachable-last.ts(11,5): error TS2454: Variable 'fail2' is used before being assigned.
+reachable-last.ts(17,35): error TS2365: Operator '<' cannot be applied to types 'string | number' and 'number'.
+reachable.ts(6,3): error TS2454: Variable 'z' is used before being assigned.
+reachable.ts(11,7): error TS2454: Variable 'fail1' is used before being assigned.
+reachable.ts(13,7): error TS2454: Variable 'fail2' is used before being assigned.
+reachable.ts(22,36): error TS2365: Operator '<' cannot be applied to types 'string' and 'number'.
+switch.ts(6,9): error TS7022: 'one' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+switch.ts(6,20): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+switch.ts(12,9): error TS7022: 'w' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+switch.ts(13,9): error TS7022: 'u' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+type-arguments.ts(10,7): error TS2322: Type 'At4<Row<typeof N>>' is not assignable to type '5'.
+  Type '"four"' is not assignable to type '5'.
+type-arguments.ts(12,18): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+type-arguments.ts(12,32): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+type-guard.ts(6,9): error TS7022: 'isStr' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+type-guard.ts(6,23): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+type-guard.ts(9,9): error TS7022: 'w' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+type-guard.ts(10,9): error TS7022: 'u' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+type-predicate.ts(13,3): error TS7023: 'isStr' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+type-predicate.ts(14,17): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+type-predicate.ts(18,7): error TS2322: Type 'string' is not assignable to type 'number'.

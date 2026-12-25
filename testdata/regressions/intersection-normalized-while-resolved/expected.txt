@@ -1,0 +1,4 @@
+a.ts(5,46): error TS1360: Type 'Both' does not satisfy the expected type 'T[K]'.
+  'T[K]' could be instantiated with an arbitrary type which could be unrelated to 'Both'.
+a.ts(6,11): error TS2322: Type 'Both' is not assignable to type 'T[K]'.
+  'T[K]' could be instantiated with an arbitrary type which could be unrelated to 'Both'.

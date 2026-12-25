@@ -24,9 +24,10 @@
 //!   property name, an untyped contextual parameter, or an IIFE placeholder signature. Reading one of these, or
 //!   anything while a member table is being built, taints all active frames (`taint(0)`).
 //! - Values overwritten later: a re-entrantly resolved symbol, expression, type node, part of a type (a mapped type's
-//!   name type, say) or instantiation (`note_replaced`), a failed relation re-run for error reporting
-//!   (`remember_relation`), or a re-entrant subtype reduction. If the new value differs, all memo entries are cleared
-//!   (`forget_answers`).
+//!   name type, say), combined property, signature or instantiation (`note_replaced`), a failed relation re-run for
+//!   error reporting (`remember_relation`), or a re-entrant subtype reduction. If the new value differs, all memo entries
+//!   are cleared (`forget_answers`). Every `if x.y == nil { x.y = compute() }` of Go whose `compute` can evaluate a
+//!   declaration belongs here (notes/perf-steady-memo.md has the list).
 //!
 //! Taint is tracked with serial numbers. Every frame, walk, loop-stack entry and type resolution takes one; a taint
 //! event carries the serial of its source and taints the active frames that are younger than the source (they
@@ -193,6 +194,9 @@ pub struct FlowMemo {
     pub(crate) untyped_iife_parameters: u32,
     /// Signatures currently having their bodies inspected for a type predicate (temporarily marked as having none).
     pub(crate) open_type_predicates: Vec<P<Signature>>,
+    /// The union properties whose `IsDiscriminant` flag is being computed (`is_discriminant_union_property`): until it is
+    /// final they read as no discriminants.
+    pub(crate) open_discriminants: Vec<P<Symbol>>,
     /// Go caches the last `isReachableFlowNode` result and clears it when passing a reduce label. However, an
     /// unchecked `switch` or call reached below that label can run nested reachability checks (without the label) and
     /// repopulate the cache, which the outer walk may then hit. Because those results depend on every intermediate
@@ -223,6 +227,7 @@ impl FlowMemo {
             unfinished_expressions: FxHashSet::default(),
             untyped_iife_parameters: 0,
             open_type_predicates: Vec::new(),
+            open_discriminants: Vec::new(),
             last_reachable_by_chance: false,
             below_reduce_labels: 0,
             checkpoints: Vec::new(),
