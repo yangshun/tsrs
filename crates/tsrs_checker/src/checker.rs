@@ -1579,12 +1579,10 @@ pub struct Checker {
     pub(crate) contextual_infos: Vec<ContextualInfo>,
     /// tsrs-only: parallel to `contextual_infos`.
     pub(crate) contextual_memos: Vec<ContextualMemo>,
-    /// tsrs-only: per (contextual union, name hash), the name (a checker-owned copy), the `members_reset_epoch` and what
+    /// tsrs-only: per (contextual union, name hash), the name, the `members_reset_epoch` and what
     /// `get_type_of_property_of_contextual_type` returns (`checker_15.rs`).
-    pub(crate) contextual_property_types: FxHashMap<
-        (P<Type>, u32),
-        (&'static str, u32, crate::contextualmemo::Kept<Option<P<Type>>>),
-    >,
+    pub(crate) contextual_property_types:
+        FxHashMap<(P<Type>, u32), (Box<str>, u32, crate::contextualmemo::Kept<Option<P<Type>>>)>,
     /// tsrs-only: types of identifiers and property accesses (expressionmemo.rs).
     pub(crate) expression_memo: crate::expressionmemo::ExpressionMemo,
     /// tsrs-only: contextual types asked for with an empty contextual type stack (contextualmemo.rs).

@@ -9,6 +9,9 @@ use tsrs_diagnostics::Message;
 // Non-function declarations in checker.go:30510-end (hand-ported by checker-foundation):
 //   type ObjectLiteralDiscriminator (checker.go:31202)
 
+/// Entries of `contextual_property_types`, which is emptied when it is full.
+const MAX_CONTEXTUAL_PROPERTY_TYPES: usize = 1 << 13;
+
 impl Checker {
     // In a contextually typed conditional expression, the true/false expressions are contextually typed by the same type.
     // checker.go:30511
@@ -831,9 +834,9 @@ impl Checker {
         // do nothing. It does not depend on where the literal is.
         let key = (t, HashedName::new(name).hash());
         let epoch = self.members_reset_epoch;
-        if let Some(&(kept_name, kept_epoch, kept)) = self.contextual_property_types.get(&key)
+        if let Some(&(ref kept_name, kept_epoch, kept)) = self.contextual_property_types.get(&key)
             && kept_epoch == epoch
-            && kept_name == name
+            && **kept_name == *name
             && let Some(result) = self.use_kept(kept)
         {
             return result;
@@ -841,7 +844,11 @@ impl Checker {
         let (result, kept) = self
             .compute_repeatable(|c| c.get_type_of_property_of_contextual_union(t, name, name_type));
         if let Some(kept) = kept {
-            self.contextual_property_types.insert(key, (alloc_str(name), epoch, kept));
+            // A repeat follows soon, and a literal with thousands of names can be asked about for many overloads.
+            if self.contextual_property_types.len() >= MAX_CONTEXTUAL_PROPERTY_TYPES {
+                self.contextual_property_types.clear();
+            }
+            self.contextual_property_types.insert(key, (name.into(), epoch, kept));
         }
         result
     }
