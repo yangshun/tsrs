@@ -591,7 +591,9 @@ or a changed constraint before revisiting the approach.
   without control bytes, facts kept per long property list, answering one relation from another
   (notes/perf-reduced-intersections.md); skipping flow walks that nothing can narrow, second version
   (notes/perf-app-code.md); the sequential load during the parse (notes/perf-serial-load.md); leaving out more than the
-  arguments of a call (notes/perf-type-only-evaluation.md). Without a note of their own:
+  arguments of a call (notes/perf-type-only-evaluation.md); an index for the shared nodes of a flow walk, and memo keys for
+  more references (notes/flow-memo.md). Shapes of code whose cost grows faster than their size, most of them not done:
+  notes/perf-scaling-sweep.md. Without a note of their own:
   - Measuring the variances of only those type parameters whose arguments differ: the marker instantiations that are then
     not created move the type ids after them, which order union constituents. Not exact in default mode. With `--fast` it
     gives other answers for generics that refer to each other, and so does sharing variances between checkers

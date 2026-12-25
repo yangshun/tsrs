@@ -108,6 +108,20 @@ are compared first (`is_declaration_of_another_name`). 3,000 statements that eac
 records: -59.9%; 400 destructured names: -11.8%; a class with 600 properties assigned in its constructor: +2.9%.
 Projects: webpack -0.54%, sentry -0.22%, vscode -0.11%, mui-docs, xstate-main and typeorm 0.0 to +0.1%.
 
+Measured and not landed:
+
+- **An index for the shared nodes.** A walk keeps the type it found at each node with several successors (Go's
+  `sharedFlows`) and searches that list from the start at each such node, which is quadratic in a function with hundreds
+  of joins (`if`, `?.`, `??`). A hash table for walks with more than 32 entries, filled only when a question comes: 600
+  optional chains without guards -50.9%, 300 between `if` statements -19.4%, 400 results of a hook taken apart -7.0%.
+  Projects: webpack +0.10%, typeorm +0.18%, xstate-main +0.03%, date-fns +0.07%, sentry +0.09%. Worth another look if a
+  project with such functions turns up.
+- **Keys for more references**: optional chains, `o["k"]`, `a!.b`, the object of a call. 200 guards on optional chains
+  -89%, 200 on `o["k"]` -72%. Projects: webpack +0.38%, typeorm +0.47%, t3code-server +0.40%, xstate-main +0.14%, and
+  within 0.4% either way with keys only far into a function. It was also wrong twice: `(a = b).x` counted as a reference
+  that nothing matches, and a key left out the names of two unresolved identifiers, which lost a TS7023.
+- **No bookkeeping for the first walk of a key**, and **fewer checkpoints**: neither pays on projects.
+
 ## To reproduce in Go
 
 Hook `getTypeAtFlowNode`: compute the extended key once per `getFlowTypeOfReference` (only for the shapes above), keep
