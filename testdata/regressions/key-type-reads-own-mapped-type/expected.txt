@@ -1,0 +1,7 @@
+a.ts(4,6): error TS2589: Type instantiation is excessively deep and possibly infinite.
+a.ts(4,21): error TS2322: Type 'B[K]' is not assignable to type 'string | number | symbol'.
+  Type '{}' is not assignable to type 'string | number | symbol'.
+a.ts(7,39): error TS2322: Type 'T[K] extends 1 ? K : M<H>' is not assignable to type 'string | number | symbol'.
+  Type 'K | M<H>' is not assignable to type 'string | number | symbol'.
+    Type 'M<H>' is not assignable to type 'string | number | symbol'.
+a.ts(9,1): error TS2589: Type instantiation is excessively deep and possibly infinite.
