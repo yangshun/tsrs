@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "esnext", "module": "nodenext", "strict": true, "noEmit": true, "allowJs": true, "types": [],
+    "paths": { "mapped": ["./src/mapped.ts"] }
+  },
+  "files": [
+    "src/a.ts", "src/deep/b.ts", "packages/one/src/a.ts", "packages/one/src/deep/b.ts", "packages/one/own/src/c.ts",
+    "packages/two/src/a.ts", "packages/two/node_modules/loose/d.ts", "packages/three/src/a.ts"
+  ]
+}

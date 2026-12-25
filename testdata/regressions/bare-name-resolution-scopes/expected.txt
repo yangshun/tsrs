@@ -1,0 +1,40 @@
+packages/one/own/src/c.ts(1,36): error TS2322: Type '"own dep"' is not assignable to type 'never'.
+packages/one/own/src/c.ts(2,44): error TS2322: Type '"root two"' is not assignable to type 'never'.
+packages/one/own/src/c.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+packages/one/own/src/c.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+packages/one/own/src/c.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.
+packages/one/src/a.ts(1,36): error TS2322: Type '"one dep"' is not assignable to type 'never'.
+packages/one/src/a.ts(2,44): error TS2322: Type '"root two"' is not assignable to type 'never'.
+packages/one/src/a.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+packages/one/src/a.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+packages/one/src/a.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.
+packages/one/src/deep/b.ts(1,36): error TS2322: Type '"one dep"' is not assignable to type 'never'.
+packages/one/src/deep/b.ts(2,44): error TS2322: Type '"root two"' is not assignable to type 'never'.
+packages/one/src/deep/b.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+packages/one/src/deep/b.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+packages/one/src/deep/b.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.
+packages/three/src/a.ts(1,36): error TS2322: Type '"root dep"' is not assignable to type 'never'.
+packages/three/src/a.ts(2,44): error TS2322: Type '"root two"' is not assignable to type 'never'.
+packages/three/src/a.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+packages/three/src/a.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+packages/three/src/a.ts(5,47): error TS2322: Type '"three itself"' is not assignable to type 'never'.
+packages/two/node_modules/loose/d.ts(1,36): error TS2322: Type '"root dep"' is not assignable to type 'never'.
+packages/two/node_modules/loose/d.ts(2,44): error TS2322: Type '"two types"' is not assignable to type 'never'.
+packages/two/node_modules/loose/d.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+packages/two/node_modules/loose/d.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+packages/two/node_modules/loose/d.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.
+packages/two/src/a.ts(1,36): error TS2322: Type '"root dep"' is not assignable to type 'never'.
+packages/two/src/a.ts(2,44): error TS2322: Type '"two implementation"' is not assignable to type 'never'.
+packages/two/src/a.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+packages/two/src/a.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+packages/two/src/a.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.
+src/a.ts(1,36): error TS2322: Type '"root dep"' is not assignable to type 'never'.
+src/a.ts(2,44): error TS2322: Type '"root two"' is not assignable to type 'never'.
+src/a.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+src/a.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+src/a.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.
+src/deep/b.ts(1,36): error TS2322: Type '"root dep"' is not assignable to type 'never'.
+src/deep/b.ts(2,44): error TS2322: Type '"root two"' is not assignable to type 'never'.
+src/deep/b.ts(3,40): error TS2322: Type '"mapped"' is not assignable to type 'never'.
+src/deep/b.ts(4,22): error TS2307: Cannot find module 'gone' or its corresponding type declarations.
+src/deep/b.ts(5,47): error TS2322: Type '"root three"' is not assignable to type 'never'.

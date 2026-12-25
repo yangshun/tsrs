@@ -1,0 +1,1 @@
+{ "name": "two", "type": "module", "exports": { "import": "./impl.js", "types": "./types.d.ts" } }

@@ -402,6 +402,11 @@ pub struct DefaultResolver<'h> {
     // reportDiagnostic: DiagnosticReporter
     pub module_resolution_cache: ModuleResolutionCache,
     resolved_paths: Option<Box<SyncSet<&'static str>>>,
+    // tsrs-only: the resolutions of bare names by what they read of the containing directory, not by the directory
+    // (`bare_name_scope`), with whether each read the program's output layout.
+    bare_name_resolutions: SyncMap<ModuleResolutionCacheKey, (P<ResolvedModule>, bool)>,
+    // `bare_name_scope` by containing directory.
+    bare_name_scopes: SyncMap<String, Arc<str>>,
     // Consulted after `module_resolution_cache` misses, and given a copy of each new resolution.
     shared_module_resolution_cache: Option<Arc<SharedModuleResolutionCache>>,
     pub type_ref_directive_resolution_cache: TypeRefDirectiveResolutionCache,
@@ -485,6 +490,8 @@ impl<'h> DefaultResolver<'h> {
             type_ref_directive_resolution_cache: TypeRefDirectiveResolutionCache::default(),
             parsed_patterns_for_paths: ParsedPatternsCache::default(),
             conditions_cache: SyncMap::default(),
+            bare_name_resolutions: SyncMap::default(),
+            bare_name_scopes: SyncMap::default(),
         }
     }
 
@@ -684,6 +691,28 @@ impl DefaultResolver<'_> {
             resolution_mode,
             redirect_config_name: get_redirect_config_name(redirected_reference),
         };
+        let bare_name_scope = (trace_builder.is_none()
+            && self.typings_location.is_empty()
+            && !module_name.starts_with('#')
+            && !tspath::is_external_module_name_relative(module_name))
+        .then(|| self.bare_name_scope(containing_directory));
+        if let Some(scope) = &bare_name_scope {
+            let key = (
+                &**scope,
+                module_name,
+                resolution_mode,
+                crate::cache::redirect_config_name(redirected_reference),
+            );
+            if let Some((cached, read_project_layout)) =
+                self.bare_name_resolutions.load(&key as &dyn crate::cache::ModuleResolutionKey)
+            {
+                if !read_project_layout && let Some(shared) = &self.shared_module_resolution_cache {
+                    shared.store(cache_key.clone(), &cached);
+                }
+                self.module_resolution_cache.set(cache_key, cached);
+                return (cached, Vec::new());
+            }
+        }
 
         let compiler_options =
             get_compiler_options_with_redirect(self.compiler_options, redirected_reference);
@@ -764,9 +793,56 @@ impl DefaultResolver<'_> {
         if !read_project_layout && let Some(shared) = &self.shared_module_resolution_cache {
             shared.store(cache_key.clone(), &final_result);
         }
+        // Diagnostics belong to the import that they were made for.
+        if let Some(scope) = bare_name_scope
+            && final_result.resolution_diagnostics.is_empty()
+        {
+            let key = ModuleResolutionCacheKey {
+                containing_directory: scope.to_string(),
+                ..cache_key.clone()
+            };
+            self.bare_name_resolutions.load_or_store(key, (final_result, read_project_layout));
+        }
         self.module_resolution_cache.set(cache_key, final_result);
 
         (final_result, get_traces(trace_builder))
+    }
+
+    /// What the resolution of a bare name (neither relative nor rooted, not an `#` import) reads of the directory it is
+    /// imported from: the package scope, for a package's import of itself
+    /// (`load_module_from_self_name_reference`, which also asks whether the directory is in `node_modules`), and the
+    /// ancestors that have a `node_modules` directory (`load_module_from_nearest_node_modules_directory_worker`).
+    /// Those are the nearest one and its own ancestors, so directories with the same nearest one see the same list.
+    /// `paths`, `typeRoots` and the package files do not depend on the directory.
+    ///
+    /// The probes include those that a resolution from the directory makes of its ancestors, so a file system that
+    /// records them for a watcher still sees them for every directory.
+    fn bare_name_scope(&self, containing_directory: &str) -> Arc<str> {
+        if let Some(scope) = self.bare_name_scopes.load(containing_directory) {
+            return scope;
+        }
+        let nearest = tspath::for_each_ancestor_directory(containing_directory, |directory| {
+            (&*tspath::get_base_file_name_cow(directory) != "node_modules"
+                && self
+                    .host
+                    .fs()
+                    .directory_exists(&tspath::combine_paths(directory, &["node_modules"])))
+            .then(|| directory.to_string())
+        });
+        let package_scope = self
+            .get_package_scope_for_path(&tspath::get_normalized_absolute_path(
+                containing_directory,
+                self.host.get_current_directory(),
+            ))
+            .map(|scope| scope.package_directory);
+        let scope: Arc<str> = format!(
+            "{}\0{}\0{}",
+            nearest.unwrap_or_default(),
+            package_scope.unwrap_or_default(),
+            containing_directory.contains("/node_modules/")
+        )
+        .into();
+        self.bare_name_scopes.load_or_store(containing_directory.to_string(), scope).0
     }
 
     pub fn resolve_package_directory(
