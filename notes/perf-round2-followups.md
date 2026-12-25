@@ -593,7 +593,10 @@ or a changed constraint before revisiting the approach.
   (notes/perf-app-code.md); the sequential load during the parse (notes/perf-serial-load.md); leaving out more than the
   arguments of a call (notes/perf-type-only-evaluation.md). Without a note of their own:
   - Measuring the variances of only those type parameters whose arguments differ: the marker instantiations that are then
-    not created move the type ids after them, which order union constituents. Not exact in default mode.
+    not created move the type ids after them, which order union constituents. Not exact in default mode. With `--fast` it
+    gives other answers for generics that refer to each other, and so does sharing variances between checkers
+    (notes/perf-variance-on-demand.md).
+  - Passing over inference targets that mention no inferred type parameter, `--fast` only (notes/perf-fast-leave-out.md).
   - Formatting the arguments of a discarded error late: 1.6% of the samples on supabase-studio, 0.5-0.7% on t3code-server,
     webpack and cal-diy, but printing a type can resolve types, so leaving it out is not safely exact.
   - Huge pages for the checkers' heap only in allocations of 2 MiB and more (50 of them on mikro-orm, none on xstate-main),

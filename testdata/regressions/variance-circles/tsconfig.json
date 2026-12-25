@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "strict": true, "noEmit": true, "target": "es2022", "module": "esnext", "types": [], "skipLibCheck": true },
+  "files": ["handler.ts", "keys.ts", "order-lib.ts", "order.ts", "loop.ts", "kept.ts", "infer.ts", "table.ts"]
+}

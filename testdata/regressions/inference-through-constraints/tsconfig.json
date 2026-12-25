@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "strict": true, "noImplicitAny": false, "noEmit": true, "target": "es2022", "module": "esnext", "types": [] },
+  "files": ["constraints.ts", "spread.ts", "repeated.ts", "depth.ts", "member.ts"]
+}

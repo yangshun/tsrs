@@ -1,0 +1,7 @@
+infer.ts(7,7): error TS2741: Property 'c' is missing in type '{ a: 1; }' but required in type '{ c: 1; }'.
+keys.ts(6,1): error TS2322: Type 'B<{ a: 2; }, string>' is not assignable to type 'B<{ a: 1; }, string>'.
+  Type '{ a: 1; }' is not assignable to type '{ a: 2; }'.
+    Types of property 'a' are incompatible.
+      Type '1' is not assignable to type '2'.
+order.ts(10,1): error TS2322: Type 'H<1, number>' is not assignable to type 'H<1, string>'.
+  Type 'number' is not assignable to type 'string'.
