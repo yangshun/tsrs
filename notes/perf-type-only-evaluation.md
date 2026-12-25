@@ -28,10 +28,58 @@ does not depend on its arguments:
 
 With more than one candidate, none may have a type predicate: narrowing asks for the exact overload.
 
-The call goes on the list of deferred nodes of its file. The checker that checks the file clears the signature and checks
-the call in full, so each error is found once, by the checker that reports it. Checkers that only use the file never look
-at the arguments. The same rule holds for the file's own checker: a type must not depend on who computed it, or the output
-would depend on which checker got which file.
+The checker that checks the file clears the signature and checks the call in full (`check_later`), so each error is found
+once, by the checker that reports it. Checkers that only use the file never look at the arguments. The same rule holds
+for the file's own checker: a type must not depend on who computed it, or the output would depend on which checker got
+which file.
+
+## When the argument is checked
+
+The first version put the call on the list of deferred nodes, so its arguments were checked after all statements of the
+file. A review found false errors in ordinary code, with nothing circular in it (`testdata/regressions/loop-asked-from-return`):
+
+```ts
+export function scan(input: string) {
+  if (input === "") return "";
+  let state: State = "text", saved: State = "text";
+  for (const ch of input) {
+    if (state === "comment") { if (ch === "\n") state = saved; }
+    else if (ch === "#") { saved = state; state = "comment"; }
+    else if (ch === '"') state = state === "string" ? "text" : "string";
+  }
+  if (saved === "string") state = saved; // --fast: TS2367, "text" and "string" have no overlap
+  return finish(saved, state);
+}
+```
+
+Go keeps the type it finds for a variable at a loop (`flowLoopCache`), and that type depends on which question came first:
+
+- Two variables are assigned from each other. If `state` is asked for first, `saved` is computed while `state` is, from the
+  part of its type that is known by then, and that is kept as the type of `saved`.
+- The type of a generic call that is assigned is replaced by its constraint in some positions, such as an argument.
+- The element type of an array without a type annotation is computed from such an unfinished type and kept.
+- After a `finally` block only the normal end of the `try` block counts. Within the block, and at a loop in it, all ends do.
+
+The early `return` makes Go infer the return type, so `finish(saved, state)` asks before the loop is checked. With its
+arguments left out the loop asked first. In 7,200 generated functions with loops 111 had another output, 20 of them
+without an error in tsgo. Now:
+
+1. Nothing is left out in a function or a file with a loop in its own control flow, or anywhere inside one. The binder
+   marks them (`NodeFlags::HasLoop`).
+2. Any other call is checked in full before the next statement of the file is, or before the first statement if the file is
+   not being checked yet. Its arguments can ask for the return type of another function that has a loop. This waits while a
+   type is being computed. An empty stack of type resolutions is not the test for that: like Go, tsrs leaves the resolution
+   of the type of `module.exports` on it (`testdata/regressions/type-only-after-module-exports`).
+3. A call of a declaration that it is part of is evaluated as in Go. `function f(x: number) { switch (f(x - 1)) { case 1:
+   die() } switch (f(x)) { case 1: return 1 } }` is circular, but tsgo does not see it: `x` asks whether the first `switch`
+   ends, which is just being found out and therefore settled as "no".
+
+Shared results had the same fault from the start: the checker of `scan`'s file took the return type from another checker
+and asked at the loop first. The checker of a file now infers the types of its own declarations itself
+(`testdata/regressions/shared-results-loop-order`).
+
+Not covered: a left-out argument in one file that calls a function in a second file whose loop reads a constant of the
+first. tsgo prints the same error with 4 checkers and none with one.
 
 ## Where tsgo reports something else
 
@@ -44,7 +92,7 @@ variable whose type is named by the parameter type of a function that the argume
 
 A loop is another way back: `while (text) { const match = /x/.exec(text)!; text = match[0]; }` is circular for tsgo, since
 the type of `text` at the call includes what the loop assigns. A review found that `--fast` accepted such loops, with
-nothing else to report about them. The arguments of a call inside a loop are now always evaluated
+nothing else to report about them. The arguments of a call in a function with a loop are always evaluated
 (`testdata/regressions/type-only-own-names/loops.ts`).
 
 In a circle that also runs through other places than arguments, leaving one out changes where it is entered: tsgo and

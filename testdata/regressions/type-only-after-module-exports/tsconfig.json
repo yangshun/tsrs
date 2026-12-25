@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"noEmit":true,"allowJs":true,"noUnusedLocals":true,"target":"es2022","module":"commonjs","types":[]},"files":["a.js","color.ts","use.ts"]}

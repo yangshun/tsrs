@@ -75,13 +75,9 @@ fn shadow_mode_rebuilds_the_computed_types() {
     assert_reused(Some("shadow"), "shadow checks equal");
 }
 
-/// A constant is a property name of the interface whose keys its type asks for. While Go completes the members of that
-/// interface, the constant's type has the keys found so far. A checker that computes it then must not hand it to the
-/// others. From 8 checkers on the output varies without shared results too, so the case is not in testdata/regressions.
-#[test]
-fn a_type_made_of_half_known_members_is_not_shared() {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/shared-results-unfinished");
+/// Runs `testdata/<case>` three times each with 2 and 4 checkers and compares the diagnostics with `expected.txt`.
+fn assert_expected_in_every_run(case: &str) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(case);
     let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
     for checkers in ["2", "4"] {
         for _ in 0..3 {
@@ -92,4 +88,19 @@ fn a_type_made_of_half_known_members_is_not_shared() {
             assert_eq!(output.trim_end(), expected.trim_end(), "--checkers {checkers}");
         }
     }
+}
+
+/// A constant is a property name of the interface whose keys its type asks for. While Go completes the members of that
+/// interface, the constant's type has the keys found so far. A checker that computes it then must not hand it to the
+/// others. From 8 checkers on the output varies without shared results too, so the case is not in testdata/regressions.
+#[test]
+fn a_type_made_of_half_known_members_is_not_shared() {
+    assert_expected_in_every_run("shared-results-unfinished");
+}
+
+/// The checker of a file takes nothing from the store for the file's own declarations: what the inference of a return
+/// type asks for at a loop has to be asked for before the loop is checked.
+#[test]
+fn the_checker_of_a_file_infers_its_return_types_itself() {
+    assert_expected_in_every_run("regressions/shared-results-loop-order");
 }

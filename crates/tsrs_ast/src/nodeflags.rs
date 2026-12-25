@@ -47,6 +47,7 @@ bitflags! {
         const PossiblyContainsDeprecatedTag = 1 << 26; // Set during parse if comment text contains '@deprecated'; must confirm via JSDoc lookup
         const Unreachable = 1 << 27; // If node is unreachable according to the binder
         const ReparserTransformedLiteral = 1 << 28; // If node was transformed during parsing, making its' naive text source not match the AST
+        const HasLoop = 1 << 29; // tsrs-only: a function or a file with a loop in its own control flow (initialized by binding)
 
         const BlockScoped = Self::Let.bits() | Self::Const.bits() | Self::Using.bits();
         const Constant = Self::Const.bits() | Self::Using.bits();

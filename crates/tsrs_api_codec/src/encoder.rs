@@ -357,7 +357,7 @@ impl Walker for EncodeState {
             0,
             self.parent_index,
             data,
-            node.flags().bits(),
+            (node.flags() - NodeFlags::HasLoop).bits(),
         ];
         append_u32s(&mut self.nodes, &values);
         if let Some(map) = &mut self.node_index_map
@@ -473,7 +473,7 @@ fn encode_tree(
         0,
         0,
         data,
-        root.flags().bits(),
+        (root.flags() - NodeFlags::HasLoop).bits(),
     ];
     append_u32s(&mut state.nodes, &values);
 

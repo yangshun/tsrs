@@ -795,8 +795,8 @@ pub struct SourceFileLinks {
     pub(crate) external_helpers_module: Cell<Option<P<Symbol>>>,
     pub(crate) requested_external_emit_helpers: Cell<ExternalEmitHelpers>,
     pub(crate) deferred_nodes: RefCell<OrderedSet<P<Node>>>,
-    /// tsrs-only: the calls among them whose arguments were left out (typeonly.rs).
-    pub(crate) unchecked_calls: RefCell<rustc_hash::FxHashSet<P<Node>>>,
+    /// tsrs-only: what is to be evaluated in full before the first statement of the file (typeonly.rs, `check_later`).
+    pub(crate) postponed: RefCell<Vec<P<Node>>>,
     pub(crate) identifier_check_nodes: RefCell<Vec<P<Node>>>,
     pub(crate) local_jsx_namespace: Cell<&'static str>,
     pub(crate) local_jsx_fragment_namespace: Cell<&'static str>,
@@ -3749,9 +3749,9 @@ impl crate::links::LinkCopy for SourceFileLinks {
             self.deferred_nodes
                 .borrow_mut()
                 .clone_from(frozen.deferred_nodes.try_borrow_unguarded().unwrap());
-            self.unchecked_calls
+            self.postponed
                 .borrow_mut()
-                .clone_from(frozen.unchecked_calls.try_borrow_unguarded().unwrap());
+                .clone_from(frozen.postponed.try_borrow_unguarded().unwrap());
             self.identifier_check_nodes
                 .borrow_mut()
                 .clone_from(frozen.identifier_check_nodes.try_borrow_unguarded().unwrap());

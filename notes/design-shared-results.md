@@ -97,6 +97,16 @@ through (they are computed, or imported, when the importer needs them), node and
 resolved signatures of its calls, relation, instantiation and flow caches, intermediate types, instantiation counts.
 The store is keyed by (program, declaration), one program at a time (`join`).
 
+**The checker of a file does not import the file's own declarations** (since 2026-12-25). What Go finds for a variable at a
+loop depends on which question came first, and stays; `notes/perf-type-only-evaluation.md` has an example. The first
+`return` of a function makes Go infer the return type, so the returned expressions ask before the loops after that `return`
+are checked. A checker that had the return type from another one asked at the loop first, and reported errors that tsgo does
+not have, in ordinary code: 120 in a generated file with 120 such functions, in every run with 2 or more checkers. Now a
+declaration of the file that is being checked is computed there, and one that was imported before is computed before the
+first statement of its file (`check_later`). Neither costs anything that can be measured: the checker of a file evaluates the
+same initializers and returned expressions anyway. `testdata/regressions/shared-results-loop-order` has a function, an
+arrow function, a method and a getter.
+
 ## 4. Type ids and creation order
 
 A type's id is the checker's creation counter (`type_count`, checker_12.rs). Ids reach the output in two places:

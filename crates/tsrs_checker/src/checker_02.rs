@@ -138,6 +138,8 @@ impl Checker {
             if crate::uniontrace::enabled() {
                 crate::uniontrace::report_check_file(self, source_file, None);
             }
+            // Before anything of the file is evaluated, which can add to the list.
+            self.postponed = links.postponed.take();
             self.run_deferred_type_argument_checks(source_file);
             // Grammar checking
             self.check_grammar_source_file(source_file);
@@ -152,6 +154,9 @@ impl Checker {
             }
             if !source_file.is_declaration_file() && !self.is_canceled() {
                 self.check_unused_renamed_binding_elements();
+            }
+            if !self.postponed.is_empty() {
+                self.check_deferred_nodes(source_file);
             }
             self.produce_deferred_diagnostics();
             self.reported_unreachable_nodes.clear();
@@ -251,6 +256,9 @@ impl Checker {
     // checker.go:2282
     pub(crate) fn check_source_element(&mut self, node: Option<P<Node>>) -> bool {
         if let Some(node) = node {
+            if !self.postponed.is_empty() {
+                self.check_postponed();
+            }
             let save_current_node = self.current_node;
             let save_within_unreachable_code = self.within_unreachable_code;
             let save_type_only = std::mem::replace(&mut self.type_only, false);
@@ -482,9 +490,6 @@ impl Checker {
         let links = self.source_file_links.get(enclosing_file);
         if !links.type_checked.get() {
             links.deferred_nodes.borrow_mut().insert(node);
-            if self.rechecked_call == Some(node) {
-                self.rechecked_call = None;
-            }
         }
     }
 
@@ -494,28 +499,26 @@ impl Checker {
         // Go's OrderedSet.Values() enumerates items added during iteration.
         let mut i = 0;
         loop {
+            if !self.postponed.is_empty() {
+                self.check_postponed();
+            }
             let Some(&node) = links.deferred_nodes.borrow().get_index(i) else {
                 break;
             };
             if self.is_canceled() {
                 break;
             }
-            self.check_deferred_node(context, node);
+            self.check_deferred_node(node);
             i += 1;
         }
         *links.deferred_nodes.borrow_mut() = OrderedSet::default();
-        *links.unchecked_calls.borrow_mut() = FxHashSet::default();
     }
 
     // checker.go:2544
-    fn check_deferred_node(&mut self, file: P<SourceFile>, node: P<Node>) {
+    fn check_deferred_node(&mut self, node: P<Node>) {
         let save_current_node = self.current_node;
         self.current_node = Some(node);
         self.instantiation_count = 0;
-        if self.leaves_out_arguments && self.check_left_out_arguments(file, node) {
-            self.current_node = save_current_node;
-            return;
-        }
         match node.kind() {
             Kind::CallExpression
             | Kind::NewExpression

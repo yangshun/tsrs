@@ -8,15 +8,23 @@
 //! several checkers each of them repeats that work. (Go makes the same shortcut for an initializer that is itself such a
 //! call: `getQuickTypeOfExpression`.)
 //!
-//! While `Checker::type_only` is set, `resolve_call` returns the signature of such a call at once and puts the call on
-//! the list of deferred nodes of its file (`check_arguments_later`). The checker that checks the file finds it there and
-//! checks it in full, so every diagnostic is reported, by that checker and once. All checkers follow the same rule, the
-//! file's own included: the type of a declaration does not depend on which checker computed it.
+//! While `Checker::type_only` is set, `resolve_call` returns the signature of such a call at once. The checker that checks
+//! the file checks the call in full afterwards (`check_postponed`), so every diagnostic is reported, by that checker
+//! and once. All checkers follow the same rule, the file's own included: the type of a declaration does not depend on which
+//! checker computed it.
 //!
 //! What can differ from Go: a circular reference that runs only through an argument is not one (TS7022 and the like), and
 //! one that runs through other places as well can be entered, and reported, at another declaration. An argument that names
-//! the declaration it is part of is recognized (`can_come_back`) and evaluated as in Go, and so is every argument in a
-//! loop; one that comes back through another declaration is not. This is why only the canonical checker history has it.
+//! the declaration it is part of is recognized (`can_come_back`) and evaluated as in Go; one that comes back through
+//! another declaration is not. This is why only the canonical checker history has it.
+//!
+//! When an argument is checked matters as well. What Go finds for a variable at a loop depends on where it is asked for
+//! first, and Go keeps that answer (`flowLoopCache`). In a loop that assigns `saved = state` and `state = saved` the type
+//! of `saved` lacks a part if it is computed while that of `state` is. The first `return` of a function makes Go infer the
+//! return type, so `return finish(saved, state)` asks before the loop is checked, and has to do so here. Hence a call in a
+//! function or a file with a loop is evaluated as in Go (`NodeFlags::HasLoop`). Any other call is checked in full before
+//! the next statement of its file, or before the first if the file is not being checked yet: its arguments can ask for the
+//! return type of a function that has a loop.
 
 use crate::*;
 use std::sync::OnceLock;
@@ -47,25 +55,61 @@ impl Checker {
         result
     }
 
-    /// Has the checker of its file check the call `node` in full.
-    fn check_arguments_later(&mut self, node: P<Node>) {
-        let links = self.source_file_links.get(ast::get_source_file_of_node(node).unwrap());
+    /// Has the checker of its file evaluate `node` in full: a call whose arguments were left out, or a declaration whose type
+    /// came from another checker (sharedresults.rs).
+    pub(crate) fn check_later(&mut self, node: P<Node>) {
+        let file = ast::get_source_file_of_node(node).unwrap();
+        if self.checking_file == Some(file) {
+            self.postponed.push(node);
+            return;
+        }
+        let links = self.source_file_links.get(file);
         if !links.type_checked.get() {
-            links.deferred_nodes.borrow_mut().insert(node);
-            links.unchecked_calls.borrow_mut().insert(node);
+            links.postponed.borrow_mut().push(node);
         }
     }
 
-    /// Checks the deferred node `node` of `file` in full if it is a call whose arguments were left out. True if that was
-    /// all: checking the call did not defer it again.
-    pub(crate) fn check_left_out_arguments(&mut self, file: P<SourceFile>, node: P<Node>) -> bool {
-        if !self.source_file_links.get(file).unchecked_calls.borrow_mut().remove(&node) {
-            return false;
+    /// Evaluates what `check_later` put off in the file that is being checked. While something is being computed it does
+    /// nothing: the next statement asks again.
+    #[cold]
+    pub(crate) fn check_postponed(&mut self) {
+        if self.checks_postponed
+            || self.type_only
+            || self.type_resolutions.len() != self.abandoned_type_resolutions
+            || !self.flow_loop_stack.is_empty()
+            || !self.contextual_infos.is_empty()
+            || !self.inference_context_infos.is_empty()
+        {
+            return;
         }
-        self.signature_links.get(node).resolved_signature.set(None);
-        self.rechecked_call = Some(node);
-        self.check_expression(node);
-        self.rechecked_call.take().is_some()
+        self.checks_postponed = true;
+        let save_current_node = self.current_node;
+        let save_within_unreachable_code = std::mem::take(&mut self.within_unreachable_code);
+        while !self.postponed.is_empty() {
+            // The order in which they were put off depends on the files that were checked before.
+            let mut nodes = std::mem::take(&mut self.postponed);
+            nodes.sort_by_key(|node| (node.pos().order_key(), node.end().order_key()));
+            nodes.dedup();
+            for node in nodes {
+                self.current_node = Some(node);
+                self.instantiation_count = 0;
+                match node.kind() {
+                    Kind::CallExpression | Kind::NewExpression => {
+                        self.signature_links.get(node).resolved_signature.set(None);
+                        self.check_expression(node);
+                    }
+                    Kind::VariableDeclaration => {
+                        self.check_declaration_initializer(node, CheckMode::Normal, None);
+                    }
+                    _ => {
+                        self.get_return_type_from_body(node, CheckMode::Normal);
+                    }
+                }
+            }
+        }
+        self.within_unreachable_code = save_within_unreachable_code;
+        self.current_node = save_current_node;
+        self.checks_postponed = false;
     }
 
     /// The signature of the call `node` if its type is known without a look at the arguments. They are then checked with
@@ -93,7 +137,7 @@ impl Checker {
         if can_come_back(node) {
             return None;
         }
-        self.check_arguments_later(node);
+        self.check_later(node);
         Some(signature)
     }
 
@@ -179,9 +223,14 @@ impl Checker {
 /// Whether checking an argument of the call `node` can ask for the type of a declaration that the call is part of and
 /// whose type comes from its initializer or its body: the type is circular then. The argument names the declaration (the
 /// search is one of the text, so it finds a few names too many), or a variable that a loop around the call assigns, as in
-/// `while (x) { const next = f(x); x = next; }`.
+/// `while (x) { const next = f(x); x = next; }`. A function with a loop anywhere counts: when its variables are asked for
+/// matters too.
+///
+/// Also whether the call is one of the declaration itself, which is circular whatever the arguments are. Go can miss that
+/// because of them: in `function f(x: any) { switch (f(0)) { case 1: die() } switch (f(x)) { case 1: return 1 } }` the type
+/// of `x` depends on whether the first `switch` ends, and with that question answered nothing comes back to `f`.
 fn can_come_back(node: P<Node>) -> bool {
-    let Some(text) = get_arguments_text(node) else {
+    let Some(text) = get_searched_text(node) else {
         return true;
     };
     if text.contains("\\u") {
@@ -189,13 +238,11 @@ fn can_come_back(node: P<Node>) -> bool {
     }
     let mut inner = node;
     while let Some(outer) = inner.parent() {
+        if outer.flags().intersects(NodeFlags::HasLoop) {
+            return true;
+        }
         let names = match outer.kind() {
             Kind::SourceFile => return false,
-            Kind::WhileStatement
-            | Kind::DoStatement
-            | Kind::ForStatement
-            | Kind::ForInStatement
-            | Kind::ForOfStatement => true,
             Kind::VariableDeclaration
             | Kind::Parameter
             | Kind::FunctionDeclaration
@@ -222,10 +269,26 @@ fn can_come_back(node: P<Node>) -> bool {
     false
 }
 
-fn get_arguments_text(node: P<Node>) -> Option<&'static str> {
-    let arguments = node.arguments();
-    let start = arguments.first()?.pos().source_offset()? as usize;
-    let end = arguments.last()?.end().source_offset()? as usize;
+/// The text of the call `node` from the names at the end of its callee on: of `f(1).a.b(x)` it is `a.b(x`. A call in the
+/// callee is looked at on its own.
+fn get_searched_text(node: P<Node>) -> Option<&'static str> {
+    let mut first = node.expression()?;
+    while ast::is_property_access_expression(first) {
+        let object = first.expression()?;
+        if !(ast::is_property_access_expression(object)
+            || ast::is_identifier(object)
+            || object.kind() == Kind::ThisKeyword)
+        {
+            first = first.name()?;
+            break;
+        }
+        first = object;
+    }
+    if !matches!(first.kind(), Kind::Identifier | Kind::PrivateIdentifier | Kind::ThisKeyword) {
+        first = node.arguments().first().copied()?;
+    }
+    let start = first.pos().source_offset()? as usize;
+    let end = node.arguments().last()?.end().source_offset()? as usize;
     ast::get_source_file_of_node(node)?.text().get(start..end)
 }
 

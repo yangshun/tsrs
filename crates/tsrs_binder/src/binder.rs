@@ -71,6 +71,8 @@ struct Binder {
     emit_flags: NodeFlags,
     seen_this_keyword: bool,
     has_explicit_return: bool,
+    /// Whether the control flow of the current container has a loop (`NodeFlags::HasLoop`).
+    has_loop: bool,
     has_flow_effects: bool,
     in_assignment_pattern: bool,
     seen_parse_error: bool,
@@ -194,6 +196,7 @@ impl Binder {
             emit_flags: NodeFlags::None,
             seen_this_keyword: false,
             has_explicit_return: false,
+            has_loop: false,
             has_flow_effects: false,
             in_assignment_pattern: false,
             seen_parse_error: false,
@@ -783,7 +786,8 @@ impl Binder {
         new_flow_node_value(flags, node, antecedent, self.file.text_index.get())
     }
 
-    fn create_loop_label(&self) -> P<FlowNode> {
+    fn create_loop_label(&mut self) -> P<FlowNode> {
+        self.has_loop = true;
         self.new_flow_node(FlowFlags::LoopLabel)
     }
 
@@ -2401,6 +2405,7 @@ impl Binder {
             let save_exception_target = self.current_exception_target;
             let save_active_label_list = std::mem::take(&mut self.active_label_list);
             let save_has_explicit_return = self.has_explicit_return;
+            let save_has_loop = std::mem::replace(&mut self.has_loop, false);
             let save_seen_this_keyword = self.seen_this_keyword;
             let is_immediately_invoked = (container_flags
                 .intersects(ContainerFlags::IsFunctionExpression)
@@ -2437,6 +2442,10 @@ impl Binder {
             node.set_flags(
                 node.flags() & !(NodeFlags::ReachabilityAndEmitFlags | NodeFlags::ContainsThis),
             );
+            if self.has_loop {
+                node.set_flags(node.flags() | NodeFlags::HasLoop);
+            }
+            self.has_loop = save_has_loop || is_immediately_invoked && self.has_loop;
             if !self.current_flow().flags.get().intersects(FlowFlags::Unreachable)
                 && container_flags.intersects(ContainerFlags::IsFunctionLike)
                 && let Some(body_data) = node.body_data()
