@@ -25,10 +25,11 @@ Base: main 53c59aae. Machine: 4 vCPUs, 16 GB, Linux x86-64, `lto = "off"` builds
 ## Change (filesparser.rs, fileloader.rs)
 
 The first parallel round also follows lib references and the automatic type directives, and reads ahead in programs that
-load project references from their declaration outputs. The prefetch resolves synthetic imports with the file's own. A
-round starts its libs first, and in a round of at most 512 files those of 100 KB or more, largest first, each as a job
-of its own. The rejected "largest first" of notes/perf-frontend-64.md sorted all of vscode's 9.6k files inside one
-`par_iter`, which put the largest into one leaf, and paid 9.6k `stat`s.
+load project references from their declaration outputs, where an import of a reference's source is followed to the
+output that the loader loads in its place. The prefetch resolves synthetic imports with the file's own. A round starts
+its libs first, and in a round of at most 512 files those of 100 KB or more, largest first, each as a job of its own.
+The rejected "largest first" of notes/perf-frontend-64.md sorted all of vscode's 9.6k files inside one `par_iter`, which
+put the largest into one leaf, and paid 9.6k `stat`s.
 
 The rounds and their sequential loads are unchanged and still decide the order of the files, include reasons and package
 ids; reading ahead only finds a file parsed when its turn comes. Only files that the rounds load are read ahead: a lib

@@ -600,7 +600,8 @@ struct Speculation<'a> {
     // The files a speculative job claimed, beyond those with a task already (`ctx.task_data_by_path`, read-only during
     // the walk). Sharded: one mutex for all of them serialized the workers on vscode's 110k import edges at 64 threads.
     claimed: tsrs_core::collections::SyncSet<Path>,
-    // The lib files claimed for a lib task. Their own set: `claim` also marks the files it then turns down.
+    // The lib files claimed for a lib task. Their own set: `claim` also marks files that `needs_parse` then turns
+    // down.
     claimed_libs: tsrs_core::collections::SyncSet<Path>,
     results: std::sync::Mutex<Vec<(Path, SpeculativeParse)>>,
 }
@@ -652,29 +653,26 @@ impl Speculation<'_> {
         out
     }
 
-    // Whether a sub task's file goes through the parser when loaded (`task_needs_parse`), and no other task or
-    // speculative job has it.
-    fn claim(&self, file_name: &str, path: &Path) -> bool {
+    // Whether no other task or speculative job has the file.
+    fn claim(&self, path: &Path) -> bool {
+        !self.ctx.task_data_by_path.contains_key(path)
+            && tsrs_core::festats::timed_counted(
+                tsrs_core::festats::Cat::LockClaim,
+                tsrs_core::festats::Cat::ClaimOps,
+                || self.claimed.add_if_absent(path.clone()),
+            )
+    }
+
+    // Whether a sub task's file goes through the parser when loaded (`task_needs_parse`, except for the redirect of a
+    // project reference's source, which `spawn_file` follows).
+    fn needs_parse(&self, file_name: &str) -> bool {
         let ctx = self.ctx;
-        if ctx.task_data_by_path.contains_key(path) {
-            return false;
-        }
-        if !tsrs_core::festats::timed_counted(
-            tsrs_core::festats::Cat::LockClaim,
-            tsrs_core::festats::Cat::ClaimOps,
-            || self.claimed.add_if_absent(path.clone()),
-        ) {
-            return false;
-        }
         // A bundled lib file can also be loaded as a lib (with lib metadata) through a lib reference.
         if tspath::starts_with_directory(
             file_name,
             ctx.host.default_library_path(),
             ctx.host.fs().use_case_sensitive_file_names(),
         ) {
-            return false;
-        }
-        if !ctx.project_references.get_parse_file_redirect(file_name, path).is_empty() {
             return false;
         }
         // A content-mapped file is transformed by an external mapper, and a failed transform counts towards the
@@ -712,9 +710,33 @@ impl Speculation<'_> {
         resolutions: &PrefetchedResolutions,
     ) {
         for (file_name, path) in self.sub_tasks(resolutions) {
-            if self.claim(&file_name, &path) {
-                scope.spawn(move |scope| self.run(scope, file_name, path, false));
+            self.spawn_file(scope, file_name, path);
+        }
+    }
+
+    // Parses a file that is certainly loaded ahead, or the declaration output that the loader loads in its place
+    // (`redirect_task`) when it is a source of a project reference.
+    fn spawn_file<'s>(&'s self, scope: &rayon::Scope<'s>, mut file_name: String, mut path: Path) {
+        let ctx = self.ctx;
+        if !self.claim(&path) {
+            return;
+        }
+        let redirect = ctx.project_references.get_parse_file_redirect(&file_name, &path);
+        if !redirect.is_empty() {
+            file_name = tspath::normalize_path(&redirect);
+            path = tspath::to_path(
+                &file_name,
+                ctx.host.get_current_directory(),
+                ctx.host.fs().use_case_sensitive_file_names(),
+            );
+            if !self.claim(&path)
+                || !ctx.project_references.get_parse_file_redirect(&file_name, &path).is_empty()
+            {
+                return;
             }
+        }
+        if self.needs_parse(&file_name) {
+            scope.spawn(move |scope| self.run(scope, file_name, path, false));
         }
     }
 
@@ -771,9 +793,7 @@ impl Speculation<'_> {
                 ctx.host.get_current_directory(),
                 ctx.host.fs().use_case_sensitive_file_names(),
             );
-            if self.claim(&file_name, &path) {
-                scope.spawn(move |scope| self.run(scope, file_name, path, false));
-            }
+            self.spawn_file(scope, file_name, path);
         }
         resolved
     }
