@@ -18,11 +18,11 @@
 //!
 //! Reusing a result later also requires everything the walk read to be final. Most cached values in Go are written
 //! once. The exceptions fall into two groups:
-//! - State visible before it is finished: member tables, declared members, base types, enum member values, and
-//!   in-progress intersection or unknown-like union checks (`has_unfinished_members`), plus individual provisional
-//!   results (a type predicate, variances, an awaited type, a computed property name, an untyped contextual parameter,
-//!   or an IIFE placeholder signature). Reading one of these, or anything while a member table is being built, taints
-//!   all active frames (`taint(0)`).
+//! - State visible before it is finished: member tables, declared members and base types (`has_unfinished_members`),
+//!   plus individual provisional results: enum member values and in-progress intersection or unknown-like union checks
+//!   (`early_marked`), an indexed access being simplified, a type predicate, variances, an awaited type, a computed
+//!   property name, an untyped contextual parameter, or an IIFE placeholder signature. Reading one of these, or
+//!   anything while a member table is being built, taints all active frames (`taint(0)`).
 //! - Values overwritten later: a re-entrantly resolved symbol, expression, type node, part of a type (a mapped type's
 //!   name type, say) or instantiation (`note_replaced`), a failed relation re-run for error reporting
 //!   (`remember_relation`), or a re-entrant subtype reduction. If the new value differs, all memo entries are cleared
@@ -550,14 +550,14 @@ impl Checker {
         self.taint_unfinished_members();
     }
 
-    /// True while a member table or `early_marked` check is only partly built and visible to re-entrant callers (for
-    /// example, `interface T { [k]: string }` has no `a` member yet while the function computing `k` runs).
+    /// True while a member table is only partly built and visible to re-entrant callers (for example,
+    /// `interface T { [k]: string }` has no `a` member yet while the function computing `k` runs).
     #[inline]
     pub(crate) const fn has_unfinished_members(&self) -> bool {
-        self.members_resolving != 0 || self.member_tables_resolving != 0 || self.early_marked != 0
+        self.members_resolving != 0 || self.member_tables_resolving != 0
     }
 
-    /// Taints active flow memo frames when unfinished member or `early_marked` state may have been observed.
+    /// Taints active flow memo frames when unfinished member state may have been observed.
     #[inline]
     pub(crate) fn taint_unfinished_members(&mut self) {
         if self.has_unfinished_members() {

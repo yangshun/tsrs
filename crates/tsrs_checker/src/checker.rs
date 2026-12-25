@@ -1438,8 +1438,11 @@ pub struct Checker {
     /// before their index infos, and a symbol's early-bound members before its late-bound ones (`get_member_layout`).
     pub(crate) member_tables_resolving: u32,
     /// Active checks that mark their "computed" flag up front, so re-entrant readers see provisional state:
-    /// never-intersection reduction, enum member values, and whether a union is `undefined | null | {}`.
+    /// never-intersection reduction, enum member values, and whether a union is `undefined | null | {}`. Such a read
+    /// taints what is being memoized.
     pub(crate) early_marked: u32,
+    /// The types `get_simplified_indexed_access_type` is simplifying: until it is done, a type stands for its own result.
+    pub(crate) simplifying_indexed_accesses: Vec<P<Type>>,
     /// tsrs-only: in-progress resolutions `find_resolution_cycle_start_index` found (wrapping; `effect_free_since`).
     pub(crate) resolution_cycles: u32,
     /// The last `program.get_emit_module_format_of_file` answer (`emit_module_format_of_file`).
@@ -1970,6 +1973,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         members_resolving: 0,
         member_tables_resolving: 0,
         early_marked: 0,
+        simplifying_indexed_accesses: Vec::new(),
         resolution_cycles: 0,
         last_emit_module_format: None,
         context_free_types: FxHashMap::default(),
@@ -2559,6 +2563,7 @@ impl Checker {
             members_resolving: 0,
             member_tables_resolving: 0,
             early_marked: 0,
+            simplifying_indexed_accesses: Vec::new(),
             resolution_cycles: 0,
             context_free_types: base.context_free_types.clone(),
             any_type: base.any_type,

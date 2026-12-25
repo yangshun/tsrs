@@ -1070,6 +1070,8 @@ bitflags! {
         const IsNeverIntersectionComputed = 1 << 25; // IsNeverLike flag has been computed
         const IsNeverIntersection = 1 << 26; // Intersection reduces to never
         const IsConstrainedTypeVariable = 1 << 27; // T & C, where T's constraint and C are primitives, object, or {}
+        // tsrs-only, intersections: the check behind IsNeverIntersectionComputed, which is set first, is active.
+        const IsNeverIntersectionInProgress = 1 << 28;
         // tsrs-only, intersections: shouldNormalizeIntersection memoized (its answer depends only on the constituents).
         const ShouldNormalizeComputed = 1 << 30;
         const ShouldNormalize = 1 << 31;
@@ -1078,6 +1080,8 @@ bitflags! {
         // nullability type fact and `get_type_facts_worker` answers those without the walk. Set by
         // `get_union_type_from_sorted_list` from the constituents (`new_type` drops the bit, see `WeakTypeMemo`).
         const NonNullableUnion = 1 << 30;
+        // tsrs-only, unions: the check behind IsUnknownLikeUnionComputed, which is set first, is active.
+        const IsUnknownLikeUnionInProgress = 1 << 31;
         // tsrs-only, object types: isWeakType memoized; cleared with MembersResolved (`WeakTypeMemo`).
         const IsWeakTypeComputed = 1 << 30;
         const IsWeakType = 1 << 31;

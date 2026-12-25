@@ -2518,7 +2518,6 @@ impl Checker {
     #[inline]
     pub(crate) fn steady_memo_clean(&self, mark: EffectMark) -> bool {
         self.member_tables_resolving == 0
-            && self.early_marked == 0
             && self.instantiation_count < 5_000_000
             && self.union_front_cache.impure == mark.impure
             && self.diagnostic_adds == mark.diagnostic_adds
@@ -4598,7 +4597,10 @@ impl Checker {
             return false;
         }
         let flags = t.object_flags_lazy();
-        if flags.intersects(ObjectFlags::IsUnknownLikeUnionComputed) {
+        if flags
+            & (ObjectFlags::IsUnknownLikeUnionComputed | ObjectFlags::IsUnknownLikeUnionInProgress)
+            == ObjectFlags::IsUnknownLikeUnionComputed
+        {
             return flags.intersects(ObjectFlags::IsUnknownLikeUnion);
         }
         self.compute_is_unknown_like_union_type(t)
@@ -4609,8 +4611,15 @@ impl Checker {
     #[inline(never)]
     fn compute_is_unknown_like_union_type(&mut self, t: P<Type>) -> bool {
         debug_assert!(self.strict_null_checks && t.flags().intersects(TypeFlags::Union));
-        debug_assert!(!t.object_flags_lazy().intersects(ObjectFlags::IsUnknownLikeUnionComputed));
-        t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsUnknownLikeUnionComputed);
+        if t.object_flags_lazy().intersects(ObjectFlags::IsUnknownLikeUnionInProgress) {
+            self.flow_memo.taint(0);
+            return t.object_flags_lazy().intersects(ObjectFlags::IsUnknownLikeUnion);
+        }
+        t.object_flags.set(
+            t.object_flags_lazy()
+                | ObjectFlags::IsUnknownLikeUnionComputed
+                | ObjectFlags::IsUnknownLikeUnionInProgress,
+        );
         self.early_marked += 1;
         let types = t.types();
         if types.len() >= 3
@@ -4621,6 +4630,7 @@ impl Checker {
             t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsUnknownLikeUnion);
         }
         self.early_marked -= 1;
+        t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::IsUnknownLikeUnionInProgress);
         t.object_flags_lazy().intersects(ObjectFlags::IsUnknownLikeUnion)
     }
 

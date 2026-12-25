@@ -2785,8 +2785,8 @@ impl Checker {
     /// they share their contextual unions. Known: a plain object type with resolved members whose member `name` is a
     /// value symbol with its type resolved, or one with no such member, no index infos and a name that no `Object` or
     /// `Function` member has; an intersection that is its own reduced apparent type whose property cache without the
-    /// augment holds `name` with its type resolved. Computed only with no member resolution in progress; dropped
-    /// when any type's members are reset.
+    /// augment holds `name` with its type resolved. Computed only with no member resolution and no `early_marked`
+    /// check in progress; dropped when any type's members are reset.
     fn discriminant_property_types(
         &mut self,
         target: P<Type>,
@@ -2806,7 +2806,7 @@ impl Checker {
         {
             return Some(std::rc::Rc::clone(&e.2));
         }
-        if self.members_resolving != 0 {
+        if self.members_resolving != 0 || self.early_marked != 0 {
             return None;
         }
         let known: DiscriminantPropertyTypes = types
@@ -2843,7 +2843,8 @@ impl Checker {
         properties: &'static [P<Symbol>],
     ) -> std::rc::Rc<[P<Symbol>]> {
         let epoch = self.members_reset_epoch;
-        let usable = self.strict_null_checks && !self.has_unfinished_members();
+        let usable =
+            self.strict_null_checks && !self.has_unfinished_members() && self.early_marked == 0;
         let entry = self.discriminating_members.entry(target).or_default();
         if entry.epoch != epoch || entry.properties != properties.as_ptr() {
             *entry = DiscriminatingMembers {

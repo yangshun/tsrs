@@ -144,15 +144,20 @@ impl Checker {
             type_id: t.id,
         };
         if let Some(&cached) = self.cached_types.get(&key) {
+            if cached == t && self.simplifying_indexed_accesses.contains(&t) {
+                self.flow_memo.taint(0); // it may still get a simpler form
+            }
             return if_else(cached == self.circular_constraint_type, t, cached);
         }
         self.cached_types.insert(key, t);
+        self.simplifying_indexed_accesses.push(t);
         let mut result = self.get_simplified_indexed_access_type_worker(t, writing);
+        self.simplifying_indexed_accesses.pop();
         if result != t {
             // If the simplification is a union type that includes t, remove t from the type.
             result = self.remove_type(result, t);
             let previous = self.cached_types.insert(key, result);
-            // `t` stood in for the result until now.
+            // `t` stood in for the result until now: reading that is a taint, replacing it is not.
             self.note_replaced(previous.filter(|&previous| previous != t), result);
         }
         result

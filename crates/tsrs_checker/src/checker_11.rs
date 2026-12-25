@@ -1055,11 +1055,13 @@ impl Checker {
         if flags.intersects(TypeFlags::Intersection)
             && t.object_flags().intersects(ObjectFlags::IsNeverIntersectionComputed)
         {
-            return if t.object_flags().intersects(ObjectFlags::IsNeverIntersection) {
-                self.never_type
-            } else {
-                t
-            };
+            if t.object_flags().intersects(ObjectFlags::IsNeverIntersection) {
+                return self.never_type;
+            }
+            if t.object_flags().intersects(ObjectFlags::IsNeverIntersectionInProgress) {
+                self.flow_memo.taint(0);
+            }
+            return t;
         }
         self.get_reduced_type_worker(t)
     }
@@ -1096,10 +1098,15 @@ impl Checker {
     /// alone (`match_layout_base_exemplar`).
     #[inline]
     pub(crate) fn start_never_intersection_reduction(&mut self, t: P<Type>) -> bool {
-        t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsNeverIntersectionComputed);
+        t.object_flags.set(
+            t.object_flags_lazy()
+                | ObjectFlags::IsNeverIntersectionComputed
+                | ObjectFlags::IsNeverIntersectionInProgress,
+        );
         self.early_marked += 1;
         let mapping_of_same_object_type = self.is_mapping_of_same_object_type(t.types());
         self.early_marked -= 1;
+        t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::IsNeverIntersectionInProgress);
         mapping_of_same_object_type
     }
 
@@ -1109,11 +1116,13 @@ impl Checker {
         t: P<Type>,
         mapping_of_same_object_type: bool,
     ) {
+        t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsNeverIntersectionInProgress);
         self.early_marked += 1;
         if !mapping_of_same_object_type && self.some_property_reduces_to_never(t) {
             t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsNeverIntersection);
         }
         self.early_marked -= 1;
+        t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::IsNeverIntersectionInProgress);
     }
 
     // checker.go:22206

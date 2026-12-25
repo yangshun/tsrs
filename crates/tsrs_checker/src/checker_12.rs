@@ -692,6 +692,9 @@ impl Checker {
     // checker.go:24382
     pub(crate) fn get_enum_member_value(&mut self, node: P<Node>) -> evaluator::Result {
         self.compute_enum_member_values(node.parent().unwrap());
+        if self.early_marked != 0 {
+            self.flow_memo.taint(0); // maybe of an enum whose values are being computed
+        }
         self.enum_member_links.get(node).value.get()
     }
 

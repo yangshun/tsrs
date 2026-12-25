@@ -26,7 +26,7 @@
 //!   already cached for good, so neither does the walk it stands for;
 //! - it read no transient state: the flow memo's taint frame (flowmemo.rs) around it saw no in-progress or circular
 //!   resolution older than the walk, no `resolvingSignature` and no `flowTypeCache` entry;
-//! - no member table or `early_marked` check is in progress (`has_unfinished_members`);
+//! - no member table is in progress (`has_unfinished_members`);
 //! - the language service is not blocking inference from some nodes (`skipDirectInferenceNodes` is empty);
 //! - it took at least `MIN_STEPS` `inferFromTypes` steps (shorter walks cost about as much as the memo), and an
 //!   earlier walk to the same target did too: the first long walk to a target only marks the target

@@ -4,7 +4,7 @@
 //! the first times all of them end in cached types.
 //!
 //! An evaluation is *clean* when it depended on nothing but its key and values that are final:
-//! - no member table, base type list or `early_marked` check was in progress around it (`has_unfinished_members`);
+//! - no member table or base type list was in progress around it (`has_unfinished_members`);
 //! - the flow memo's taint frame around it (flowmemo.rs) saw no in-progress, circular or provisional result, and no
 //!   control flow walk ran in it;
 //! - it added no diagnostic, reported no TS2590, hit no resolution cycle or constraint depth limit, reset no members,
