@@ -2834,9 +2834,10 @@ impl Checker {
     /// that have the property agree, `discriminate_type_by_discriminable_items` leaves its set as it was, whatever the
     /// set is. Component property unions have hundreds of such members and are asked about once per element. A member
     /// is dropped when it is not optional, when it is known not to be a discriminant, or when the constituents'
-    /// answers are all known (`discriminant_property_types`) and agree by a test of type flags. Asking about it again
-    /// would create, instantiate and resolve nothing. The list is made at the second request, when the first has
-    /// resolved most types, and again at the fourth, eighth and so on for types resolved since.
+    /// answers are all known (`discriminant_property_types`) and agree by a test of type flags (`accepts_undefined`),
+    /// so that asking about it creates, instantiates and resolves nothing, also for a constituent that the literals so
+    /// far had ruled out before they came to it. The list is made at the second request, when the first has resolved
+    /// most types, and again at the fourth, eighth and so on for types resolved since.
     pub(crate) fn members_that_can_discriminate(
         &mut self,
         target: P<Type>,
@@ -2874,6 +2875,46 @@ impl Checker {
         members
     }
 
+    /// `isTypeAssignableTo(undefined, t)` under `strictNullChecks`, when the flags of `t` and its constituents tell and
+    /// comparing them would create, resolve and cache nothing. The comparison reduces a union and caches the answer for one
+    /// with four or more constituents; as long as nothing accepts `undefined` it asks whether an object type is weak, for
+    /// which it resolves the members.
+    fn accepts_undefined(&mut self, t: P<Type>) -> Option<bool> {
+        const ACCEPTS: TypeFlags = TypeFlags::Any
+            .union(TypeFlags::Unknown)
+            .union(TypeFlags::Undefined)
+            .union(TypeFlags::Void);
+        let mut flags = t.flags();
+        if flags.intersects(TypeFlags::Union) {
+            if t.object_flags().intersects(ObjectFlags::ContainsIntersections)
+                && t.as_union_type().resolved_reduced_type() != Some(t)
+            {
+                return None;
+            }
+            if t.types().len() >= 4 {
+                let (id, _) = get_relation_key(
+                    self,
+                    self.undefined_type,
+                    t,
+                    IntersectionState::None,
+                    false, /*isIdentity*/
+                    false, /*ignoreConstraints*/
+                );
+                if self.assignable_relation.lookup(id) == RelationComparisonResult::None {
+                    return None;
+                }
+            }
+            flags = t.types().iter().fold(TypeFlags::empty(), |flags, t| flags | t.flags());
+        }
+        if flags.intersects(ACCEPTS) {
+            Some(true)
+        } else if flags.intersects(TypeFlags::StructuredOrInstantiable) {
+            None
+        } else {
+            Some(false)
+        }
+    }
+
     /// See `members_that_can_discriminate`.
     fn missing_member_can_discriminate(&mut self, target: P<Type>, prop: P<Symbol>) -> bool {
         if !prop.flags().intersects(SymbolFlags::Optional) {
@@ -2899,7 +2940,7 @@ impl Checker {
                 None => return true,
                 Some(None) => {} // no such property: the constituent stays as it is
                 Some(Some(t)) => {
-                    let accepts = accepts_undefined(t);
+                    let accepts = self.accepts_undefined(t);
                     if accepts.is_none() || agreed.is_some() && agreed != accepts {
                         return true;
                     }
@@ -5051,21 +5092,6 @@ pub(crate) fn are_different_plain_literals(a: P<Type>, b: P<Type>) -> bool {
             TypeFlags::StringLiteral | TypeFlags::NumberLiteral | TypeFlags::BigIntLiteral
         )
         && a.as_literal_type().regular_type.get() != b.as_literal_type().regular_type.get()
-}
-
-/// `isTypeAssignableTo(undefined, t)` under `strictNullChecks`, when the flags of `t` and its constituents tell.
-fn accepts_undefined(t: P<Type>) -> Option<bool> {
-    const ACCEPTS: TypeFlags =
-        TypeFlags::Any.union(TypeFlags::Unknown).union(TypeFlags::Undefined).union(TypeFlags::Void);
-    const UNCLEAR: TypeFlags = TypeFlags::Instantiable.union(TypeFlags::Intersection);
-    let mut flags = t.flags();
-    if flags.intersects(TypeFlags::Union) {
-        flags = t.types().iter().fold(TypeFlags::empty(), |flags, t| flags | t.flags());
-    }
-    if flags.intersects(ACCEPTS) {
-        return Some(true);
-    }
-    if flags.intersects(UNCLEAR) { None } else { Some(false) }
 }
 
 /// `members_that_can_discriminate` of one union.

@@ -1,0 +1,4 @@
+a.ts(9,7): error TS7022: 'w' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+a.ts(9,16): error TS2352: Conversion of type '{ g: () => void; }' to type 'Uni' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+a.ts(10,7): error TS2310: Type 'J<T>' recursively references itself as a base type.
+a.ts(10,7): error TS2506: 'J' is referenced directly or indirectly in its own base expression.
