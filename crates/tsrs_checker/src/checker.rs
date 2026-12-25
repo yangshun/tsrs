@@ -1261,6 +1261,8 @@ pub struct Checker {
     /// `Program::get_source_file_for_resolved_module` by the address and length of the resolved file name (the
     /// resolver's string, alive and unchanged as long as the program): `resolve_external_module`.
     pub(crate) resolved_module_source_files: FxHashMap<(usize, usize), Option<P<SourceFile>>>,
+    /// tsrs-only: the modules import declarations resolved to (modulememo.rs).
+    pub(crate) module_memo: crate::modulememo::ModuleMemo,
     pub(crate) global_this_symbol: P<Symbol>,
     pub(crate) symbol_table_alias_cache: FxHashMap<SymbolTableID, &'static [P<Symbol>]>,
     pub(crate) class_expression_name_tables: FxHashMap<NodeId, P<SymbolTable>>,
@@ -1832,6 +1834,7 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         error_types: PackedMap::default(),
         module_symbols: FxHashMap::default(),
         resolved_module_source_files: FxHashMap::default(),
+        module_memo: crate::modulememo::ModuleMemo::default(),
         global_this_symbol: dummy_symbol,
         symbol_table_alias_cache: FxHashMap::default(),
         class_expression_name_tables: FxHashMap::default(),
@@ -2400,6 +2403,7 @@ impl Checker {
             error_types: base.error_types.clone(),
             module_symbols: base.module_symbols.clone(),
             resolved_module_source_files: base.resolved_module_source_files.clone(),
+            module_memo: crate::modulememo::ModuleMemo::default(),
             global_this_symbol: base.global_this_symbol,
             symbol_table_alias_cache: base.symbol_table_alias_cache.clone(),
             class_expression_name_tables: base.class_expression_name_tables.clone(),

@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolveJsonModule": true,
+    "strict": true,
+    "noEmit": true,
+    "types": []
+  },
+  "files": ["main.mts", "reexport.mts", "legacy.cts", "types/ambient.d.ts"]
+}

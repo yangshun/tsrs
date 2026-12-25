@@ -2705,6 +2705,7 @@ impl Checker {
 
     // checker.go:14601
     fn record_merged_symbol(&mut self, target: P<Symbol>, source: P<Symbol>) {
+        self.module_memo.clear();
         self.merged_symbols.get(source).set(Some(target));
     }
 
@@ -3298,6 +3299,16 @@ impl Checker {
     ) -> Option<P<Symbol>> {
         // node is ImportDeclaration | ExportDeclaration | VariableDeclaration
         // specifier is ImportSpecifier | ExportSpecifier | BindingElement | PropertyAccessExpression
+        if let Some(module) = self.module_memo.plain_module(node)
+            && ast::is_import_or_export_specifier(specifier)
+            && let Some(name) = specifier.property_name_or_name()
+            && ast::is_identifier(name)
+            && !name.text().is_empty()
+            && let Some(symbol) =
+                self.get_export_of_module(module, name.text(), specifier, dont_resolve_alias)
+        {
+            return Some(symbol);
+        }
         let mut module_specifier = get_external_module_require_argument(node);
         if module_specifier.is_none() {
             module_specifier = ast::get_external_module_name(node);
@@ -3418,6 +3429,17 @@ impl Checker {
                     self.error(Some(name), &diagnostics::NAMED_IMPORTS_FROM_A_JSON_FILE_INTO_AN_ECMA_SCRIPT_MODULE_ARE_NOT_ALLOWED_WHEN_MODULE_IS_SET_TO_0, &[&module_kind]);
                 } else if symbol.is_none() {
                     self.error_no_module_member_symbol(module_symbol_, target_symbol, node, name);
+                } else if symbol_from_variable.is_none()
+                    && target_symbol == module_symbol_
+                    && import_attributes_type.is_none()
+                    && name_text != INTERNAL_SYMBOL_NAME_DEFAULT
+                    && ast::is_import_or_export_specifier(specifier)
+                    && ast::get_namespace_declaration_node(node).is_none()
+                    && lookup_export(module_symbol_, INTERNAL_SYMBOL_NAME_EXPORT_EQUALS).is_none()
+                {
+                    // tsrs-only: nothing above depended on the specifier but the name it imports (modulememo.rs). A
+                    // `default` does not tell whether other names are allowed from this module.
+                    self.module_memo.remember_plain_module(node);
                 }
                 return symbol;
             }

@@ -144,18 +144,33 @@ impl Checker {
         ignore_errors: bool,
         import_attributes_type: Option<P<Type>>,
     ) -> Option<P<Symbol>> {
+        if import_attributes_type.is_none()
+            && let Some(module) = self.module_memo.module(location, module_reference_expression)
+        {
+            return Some(module);
+        }
+        let diagnostics_before = self.diagnostic_adds;
         let error_message = self
             .get_cannot_resolve_module_name_error_for_specific_module(module_reference_expression)
             .unwrap_or(&diagnostics::CANNOT_FIND_MODULE_0_OR_ITS_CORRESPONDING_TYPE_DECLARATIONS);
         let ignore_errors = ignore_errors || self.compiler_options.no_check.is_true();
-        self.resolve_external_module_name_worker(
+        let module = self.resolve_external_module_name_worker(
             Some(location),
             Some(module_reference_expression),
             if ignore_errors { None } else { Some(error_message) },
             ignore_errors,
             false, /*isForAugmentation*/
             import_attributes_type,
-        )
+        );
+        if let Some(module) = module
+            && !ignore_errors
+            && import_attributes_type.is_none()
+            && self.diagnostic_adds == diagnostics_before
+            && self.checking_file.is_some()
+        {
+            self.module_memo.remember_module(location, module_reference_expression, module);
+        }
+        module
     }
 
     // checker.go:15353

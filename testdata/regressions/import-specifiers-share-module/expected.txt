@@ -1,0 +1,41 @@
+legacy.cts(1,22): error TS2305: Module '"./equals.cjs"' has no exported member 'missingLegacy'.
+legacy.cts(2,7): error TS2322: Type '2' is not assignable to type '"kind"'.
+main.mts(2,18): error TS2614: Module '"./lib.mjs"' has no exported member 'missingA'. Did you mean to use 'import missingA from "./lib.mjs"' instead?
+main.mts(2,31): error TS2614: Module '"./lib.mjs"' has no exported member 'missingB'. Did you mean to use 'import missingB from "./lib.mjs"' instead?
+main.mts(3,39): error TS2614: Module '"./lib.mjs"' has no exported member 'missingC'. Did you mean to use 'import missingC from "./lib.mjs"' instead?
+main.mts(7,27): error TS1544: Named imports from a JSON file into an ECMAScript module are not allowed when 'module' is set to 'NodeNext'.
+main.mts(7,34): error TS1544: Named imports from a JSON file into an ECMAScript module are not allowed when 'module' is set to 'NodeNext'.
+main.mts(8,27): error TS1544: Named imports from a JSON file into an ECMAScript module are not allowed when 'module' is set to 'NodeNext'.
+main.mts(8,47): error TS1544: Named imports from a JSON file into an ECMAScript module are not allowed when 'module' is set to 'NodeNext'.
+main.mts(8,75): error TS1543: Importing a JSON file into an ECMAScript module requires a 'type: "json"' import attribute when 'module' is set to 'NodeNext'.
+main.mts(9,37): error TS2305: Module '"./star.mjs"' has no exported member 'missingD'.
+main.mts(10,29): error TS2305: Module '"./equals.cjs"' has no exported member 'missingE'.
+main.mts(11,20): error TS2305: Module '"ambient"' has no exported member 'missingF'.
+main.mts(13,22): error TS2305: Module '"*.txt"' has no exported member 'missingG'.
+main.mts(14,40): error TS2307: Cannot find module './no-such-file.mjs' or its corresponding type declarations.
+main.mts(15,24): error TS7016: Could not find a declaration file for module 'untyped'. '<dir>/node_modules/untyped/index.js' implicitly has an 'any' type.
+  Try `npm i --save-dev @types/untyped` if it exists or add a new declaration (.d.ts) file containing `declare module 'untyped';`
+main.mts(17,19): error TS2614: Module '"./lib.mjs"' has no exported member 'missingH'. Did you mean to use 'import missingH from "./lib.mjs"' instead?
+main.mts(19,28): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,31): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,35): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,39): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,46): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,52): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,60): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,66): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,71): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,77): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(19,84): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(21,16): error TS2322: Type 'string' is not assignable to type 'number'.
+main.mts(22,16): error TS2322: Type 'number' is not assignable to type 'string'.
+main.mts(23,7): error TS2322: Type '3' is not assignable to type '2'.
+main.mts(24,7): error TS2322: Type '"other"' is not assignable to type '"kind"'.
+main.mts(25,5): error TS1362: 'OnlyType' cannot be used as a value because it was exported using 'export type'.
+main.mts(26,5): error TS2554: Expected 0 arguments, but got 1.
+main.mts(27,9): error TS2554: Expected 0 arguments, but got 1.
+main.mts(28,7): error TS2554: Expected 0 arguments, but got 1.
+main.mts(29,1): error TS2322: Type 'string' is not assignable to type 'number'.
+reexport.mts(1,13): error TS2614: Module '"./lib.mjs"' has no exported member 'missingOne'. Did you mean to use 'import missingOne from "./lib.mjs"' instead?
+reexport.mts(1,28): error TS2614: Module '"./lib.mjs"' has no exported member 'missingTwo'. Did you mean to use 'import missingTwo from "./lib.mjs"' instead?
+reexport.mts(2,37): error TS2305: Module '"./star.mjs"' has no exported member 'notThere'.
