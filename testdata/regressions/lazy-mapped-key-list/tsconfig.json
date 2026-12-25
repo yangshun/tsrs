@@ -1,1 +1,1 @@
-{"compilerOptions":{"strict":true,"noEmit":true,"target":"es2022","types":[]},"files":["accepted-alias.ts","accepted-base.ts","lost-circle.ts","lost-missing.ts"]}
+{"compilerOptions":{"strict":true,"noEmit":true,"target":"es2022","types":[],"skipLibCheck":true},"files":["accepted-alias.ts","accepted-base.ts","lost-circle.ts","lost-missing.ts"]}
