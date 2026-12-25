@@ -262,7 +262,7 @@ impl Checker {
         if f.memo_aborted.get() {
             // The walk used memo results and then reached the depth limit. Go's walk computes those sub-walks and
             // keeps their shared nodes in sharedFlows, so it may not be this deep here: walk again without the memo.
-            self.shared_flows.truncate(f.shared_flow_start.get());
+            self.truncate_shared_flows(f.shared_flow_start.get());
             f.memo_aborted.set(false);
             f.memo_used.borrow_mut().clear();
             f.memo_faithful.set(true);
@@ -304,7 +304,7 @@ impl Checker {
                 .unwrap();
             s.b = s.b.max(own);
         }
-        self.shared_flows.truncate(f.shared_flow_start.get());
+        self.truncate_shared_flows(f.shared_flow_start.get());
         self.put_flow_state(f);
         // When the reference is 'x' in an 'x.length', 'x.push(value)', 'x.unshift(value)' or x[n] = value' operation,
         // we give type 'any[]' to 'x' instead of using the type determined by control flow analysis such that operations
@@ -329,6 +329,12 @@ impl Checker {
             return declared_type;
         }
         result_type
+    }
+
+    #[inline]
+    fn truncate_shared_flows(&mut self, start: usize) {
+        self.shared_flows.truncate(start);
+        self.flow_memo.stale_shared_flows = self.flow_memo.stale_shared_flows.min(start);
     }
 
     // flow.go:117
@@ -2694,8 +2700,17 @@ impl Checker {
                     serial,
                 });
                 let save_flow_type_cache = self.take_flow_type_cache();
+                let recorded = self.shared_flows.len();
                 flow_type = self.get_type_at_flow_node(f, list.flow);
                 self.restore_flow_type_cache(save_flow_type_cache);
+                // The rest of this walk goes on to use the shared nodes recorded on the way. What they took from the cache
+                // that is gone now, a later walk does not find.
+                for shared in &mut self.shared_flows[recorded..] {
+                    if shared.flags & FLAG_TYPE_CACHE != 0 && shared.transient == UNTAINTED {
+                        shared.transient = 0;
+                        f.impure_shared.set(f.impure_shared.get() + 1);
+                    }
+                }
                 self.flow_loop_stack.pop();
                 if f.memo_aborted.get() {
                     return flow_type;

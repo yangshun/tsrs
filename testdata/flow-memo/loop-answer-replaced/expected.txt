@@ -1,0 +1,2 @@
+a.ts(18,14): error TS2322: Type '"" | "comment" | "esc" | "text"' is not assignable to type 'never'.
+  Type '""' is not assignable to type 'never'.

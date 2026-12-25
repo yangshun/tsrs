@@ -1,0 +1,1 @@
+a.ts(5,14): error TS2322: Type 'void' is not assignable to type 'string'.

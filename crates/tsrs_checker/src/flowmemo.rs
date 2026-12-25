@@ -206,6 +206,9 @@ pub struct FlowMemo {
     /// check, the memo is not consulted while `below_reduce_labels > 0` or while `last_flow_node` holds one.
     pub(crate) last_reachable_by_chance: bool,
     pub(crate) below_reduce_labels: u32,
+    /// How many entries of `Checker::shared_flows` are older than the last `forget_answers`. A walk that has some goes
+    /// on without the memo, as with `FlowState::impure_shared`.
+    pub(crate) stale_shared_flows: usize,
     /// Checkpoints that the active frames of keyed walks iterated past.
     pub(crate) checkpoints: Vec<P<FlowNode>>,
     /// Shadow mode: memo answers waiting for the frame that found them to end.
@@ -234,6 +237,7 @@ impl FlowMemo {
             open_discriminants: Vec::new(),
             last_reachable_by_chance: false,
             below_reduce_labels: 0,
+            stale_shared_flows: 0,
             checkpoints: Vec::new(),
             shadow_hits: Vec::new(),
             key_buf: Vec::new(),
@@ -720,6 +724,7 @@ impl Checker {
             && cache_ok
             && counters_ok
             && f.impure_shared.get() == 0
+            && self.flow_memo.stale_shared_flows <= f.shared_flow_start.get()
     }
 
     /// Caches a resolved type and invalidates memos if it replaces a different one.
@@ -762,6 +767,11 @@ impl Checker {
     pub(crate) fn forget_answers(&mut self) {
         self.flow_memo.forget();
         self.flow_memo.taint(0); // active frames may have read the old value
+        // So may the walks that recorded a shared node, and they go on to use the record.
+        for shared in &mut self.shared_flows {
+            shared.transient = 0;
+        }
+        self.flow_memo.stale_shared_flows = self.shared_flows.len();
         self.infer_memo.forget();
         self.expression_memo.forget();
         self.forget_indexed_access_memo();
