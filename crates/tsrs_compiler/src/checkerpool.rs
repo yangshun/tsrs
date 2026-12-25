@@ -1806,8 +1806,8 @@ impl FileQueue {
 // queue has at least half the work of the fullest one. The back of a queue is one directory region, whose files share
 // modules with each other; re-picking the fullest queue for every file mixes regions on the thief, and each file
 // stolen from a new region brings its modules onto the thief. With the module affinity it lowered checker CPU on every
-// app project at 16 and 32 checkers, where the affinity alone had cost cal-diy 1.3-2.2%; below 16 checkers it is off
-// (at 4 it cost mikro-orm 3.7% of wall time). `TSRS_STEAL_STICKY=0` turns it off.
+// app project at 16 and 32 checkers, where the affinity alone had cost cal-diy 1.3-2.2%; it applies where the
+// affinity does (at 4 checkers it cost mikro-orm 3.7% of wall time). `TSRS_STEAL_STICKY=0` turns it off.
 fn steal_sticky() -> bool {
     static VALUE: OnceLock<bool> = OnceLock::new();
     *VALUE.get_or_init(|| !std::env::var("TSRS_STEAL_STICKY").is_ok_and(|v| v == "0" || v == "off"))
@@ -1821,9 +1821,9 @@ fn steal_sticky() -> bool {
 // against 75 G without stealing. With two thieves per queue at a time at 8 checkers: t3code-server 95 G (check time
 // -4%), mui-docs 92 G against 92-98 G (-6%), cal-diy and the large private monorepo -0.3% to -0.6%, vscode and
 // supabase-studio unchanged. One thief at a time saves more (t3code-server 86 G, cal-diy -4%) but cost vscode 2% of
-// check time at 9 and 12 checkers. From 16 checkers on the sticky thief applies (steal_sticky) and this limit was not
-// measured. TSRS_STEAL_MAX_THIEVES=<m> sets the limit at every checker count, `0` for none.
-const THIEF_LIMIT_CHECKERS: std::ops::Range<usize> = 8..crate::affinity::MIN_CHECKERS;
+// check time at 9 and 12 checkers. From 10 checkers on the sticky thief applies too (steal_sticky); from 16 on this limit
+// was not measured. TSRS_STEAL_MAX_THIEVES=<m> sets the limit at every checker count, `0` for none.
+const THIEF_LIMIT_CHECKERS: std::ops::Range<usize> = 8..16;
 const CHECKERS_PER_THIEF: usize = 4;
 
 fn max_thieves_per_queue(checker_count: usize) -> u32 {

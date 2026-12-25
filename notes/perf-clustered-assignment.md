@@ -305,7 +305,8 @@ with 1.4% more CPU and 2.3% more memory, which the sticky thief alone causes (wi
 the same at 4 checkers before the gate: t3code-server +22.4% wall (on the Mac: 81 -> 89 G instructions with stealing,
 78.4 against 79.3 G static; the clustered placement makes the real costs uneven and about 900 files move instead of
 500), mikro-orm +3.4%. At 4-8 checkers each checker already holds most modules, so there is little to save and the
-uneven costs win; at 16 and 32 the saving wins. Hence the gate at 16. The final code at 4 and 8 checkers, round 6:
+uneven costs win; at 16 and 32 the saving wins. Hence the gate at 16 (since lowered to 10:
+notes/perf-affinity-10-checkers.md). The final code at 4 and 8 checkers, round 6:
 | project | checkers | wall s, main -> branch | wall | check | CPU (user+sys) | checker CPU s | peak MiB, main -> branch | peak |
 | --- | ---: | --- | ---: | ---: | ---: | --- | --- | ---: |
 | vscode | 4 | 2.638 -> 2.635 | -0.1% [-0.7, +0.4] | -0.2% [-0.5, +0.5] | +0.1% [-0.4, +0.7] | 9.9 -> 10.0 | 1879 -> 1879 | +0.0% [-0.3, +0.5] |

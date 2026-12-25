@@ -24,11 +24,13 @@
 // pass lengthens the assignment (vscode at 32 checkers: 17 ms with 3 passes, 24 ms with 10, against 6 ms to create the
 // checkers it overlaps).
 //
-// Only from MIN_CHECKERS checkers on (LARGE_MIN_CHECKERS on large programs, `applies`). With fewer, each checker already holds most of the modules, so there is little to
-// save, while concentrating the costly files makes the checkers' real costs uneven and stealing moves more files: with
-// stealing, at 4 checkers t3code-server took 10.8% more instructions and cal-diy 4.5% (Mac), and at 8 on the 64-vCPU
-// runner mui-docs took 5.9% longer and cal-diy 3.8% more CPU, while 16 and 32 checkers were lower or equal on all but
-// one cell (notes/perf-clustered-assignment.md).
+// Only from MIN_CHECKERS checkers on (LARGE_MIN_CHECKERS on large programs, `applies`). With fewer, each checker
+// already holds most of the modules, so there is little to save, while concentrating the costly files makes the
+// checkers' real costs uneven and stealing moves more files: with stealing, at 4 checkers t3code-server took 10.8%
+// more instructions and cal-diy 4.5% (Mac), and at 8 on the 64-vCPU runner mui-docs took 5.9% longer and cal-diy 3.8%
+// more CPU, while 16 and 32 checkers were lower or equal on all but one cell (notes/perf-clustered-assignment.md). At
+// 10 to 14 it lowers the CPU of the check pass by 2.6% on average, and no project's wall time rose beyond the noise
+// (notes/perf-affinity-10-checkers.md); 9 was not measured.
 //
 // `TSRS_MODULE_AFFINITY=<mu>` (read once) sets MU, `0`/`off` turns this off (the plain locality assignment);
 // `TSRS_MODULE_AFFINITY_GAMMA=<g>` sets GAMMA and `TSRS_MODULE_AFFINITY_PASSES=<n>` the most refinement passes, for
@@ -42,7 +44,7 @@ use tsrs_core::P;
 const MU: f64 = 1.0;
 const GAMMA: f64 = 0.5;
 const MAX_PASSES: usize = 3;
-pub(crate) const MIN_CHECKERS: usize = 16;
+pub(crate) const MIN_CHECKERS: usize = 10;
 /// From `LARGE_MIN_CHECKERS` checkers on when at least `LARGE_PROGRAM_FILES` files are checked. On the
 /// 38k-file codebase at 8 checkers each checker holds a smaller share of the modules than on the ~10k-file
 /// projects the 8-checker regressions above were measured on: there the term lowers user-space instructions

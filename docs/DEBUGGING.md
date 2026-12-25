@@ -156,7 +156,7 @@ checker they import directly), which thieves leave to it, up to half an average 
 file's start, queue and weight, for drawing the pass as a timeline.
 `--checkerCostCache <file>` (opt-in, locality only) balances the checkers on the previous run's per-file CPU times
 (notes/perf-balance.md).
-From 16 checkers on (or 8 for programs with at least 24,000 checked files), the locality placement also counts
+From 10 checkers on (or 8 for programs with at least 24,000 checked files), the locality placement also counts
 the modules (files and their imports, library declaration files included) a group shares with each checker,
 then moves groups while that lowers the modules held per checker
 (notes/perf-clustered-assignment.md); `TSRS_MODULE_AFFINITY=off` restores the placement by import edges alone, and
