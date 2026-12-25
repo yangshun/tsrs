@@ -2,3 +2,6 @@ a.ts(5,17): error TS7023: 'one' implicitly has return type 'any' because it does
 a.ts(6,15): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
 a.ts(8,17): error TS7023: 'two' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
 a.ts(9,15): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+b.ts(3,34): error TS2502: 'kind' is referenced directly or indirectly in its own type annotation.
+b.ts(5,16): error TS7022: 'mode' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+b.ts(5,30): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.

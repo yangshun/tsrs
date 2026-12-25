@@ -38,8 +38,9 @@ would depend on which checker got which file.
 An argument can make a declaration circular (TS7022, TS7023, TS7024): `function a() { return wrap(() => a()) }`. Leaving the
 argument out finds a type where tsgo reports an error. The arguments of a call are therefore evaluated as in Go if they
 name a declaration around the call that has its type from its initializer or body (`names_declaration_around`, a search of
-the source text). That covers direct recursion. It does not cover two declarations that refer to each other, each in an
-argument; `testdata/regressions/type-only-differences` has the case.
+the source text). That covers direct recursion. It does not cover a way back through another declaration:
+`testdata/regressions/type-only-differences` has two functions that refer to each other, each in an argument, and a
+variable whose type is named by the parameter type of a function that the argument calls.
 
 The search at first looked only for `name`, `this.name` and `Class.name` on one line, and missed the circular
 declarations of `testdata/regressions/type-only-own-names` without a word: `this` and the member on two lines, `this!.name`,

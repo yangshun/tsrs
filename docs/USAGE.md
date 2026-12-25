@@ -76,7 +76,8 @@ with declaration output. See the
 - Fast mode does not find a circular type that goes through an argument which cannot change the type of its call, unless
   the argument names the declaration that it is part of: `name`, `this.name`, `Namespace.name`, or a name that an
   import of its own module gives it. Two functions without return types that only call each other inside such arguments
-  have a type then, where tsgo reports TS7023 ([notes](../notes/perf-type-only-evaluation.md)).
+  have a type then, where tsgo reports TS7023. So has a variable whose type is named by the parameter types of a function
+  that such an argument calls (TS7022 and TS2502 with tsgo; [notes](../notes/perf-type-only-evaluation.md)).
 - Fast mode reduces memory use through lazy type members and lazy declaration parsing. Additional checker threads
   and caches can offset those savings; the overall speed and peak-memory impact depends on the workload.
 - In one-shot compilations, whether a checker computes a shared declaration's type or reuses another checker's
