@@ -1,0 +1,5 @@
+base.ts(1,22): error TS2313: Type parameter 'K' has a circular constraint.
+constraint.ts(5,11): error TS2310: Type 'A' recursively references itself as a base type.
+missing.ts(1,33): error TS2313: Type parameter 'K' has a circular constraint.
+missing.ts(5,11): error TS2310: Type 'B' recursively references itself as a base type.
+property.ts(5,24): error TS2502: 'd' is referenced directly or indirectly in its own type annotation.

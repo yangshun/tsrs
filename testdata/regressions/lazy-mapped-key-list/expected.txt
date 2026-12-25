@@ -1,0 +1,3 @@
+lost-circle.ts(3,15): error TS2502: 'd' is referenced directly or indirectly in its own type annotation.
+lost-circle.ts(3,26): error TS2502: 'a' is referenced directly or indirectly in its own type annotation.
+lost-missing.ts(2,11): error TS2739: Type 'A' is missing the following properties from type 'Pick<{ a: never; b: never; c: 1 | undefined; d: never; e: never; f: never; g: never; h: never; }, "a" | "b">': a, b

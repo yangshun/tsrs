@@ -28,6 +28,28 @@ circular programs and are no longer lazy (`testdata/regressions/lazy-mapped-over
 `testdata/regressions/lazy-pick-members` and `lazy-mapped-weak-types` hold the corner cases, with tsgo's output in both
 modes.
 
+### Taken back on 2026-12-25
+
+A review compared about 90,000 generated `--fast` programs with tsgo and found 59 with a false, lost or different error
+that 53c59aa did not have. All of them have a circle through a mapped type.
+
+- The tables for a union of string literals caused 49. `resolveMappedTypeMembers` computes the template type and lists the
+  type that is mapped over before it makes a member; the table left both to the first question about a member, inside the
+  type of that member, where the circle then closed. The tables are gone. They cost instructions (0.1 to 0.4% on three
+  projects, nothing on mikro-orm). `testdata/regressions/lazy-mapped-key-list`.
+- Reading names without the members caused 10. The question made the lazy table, which computes the constraint and the
+  type that is mapped over, for a type that nothing else had asked about yet, and left the type unresolved afterwards.
+  tsgo lists the members there, once. Names and weakness are now read only when a listing would resolve nothing but the
+  members (`mapped_type_listing_is_settled`). Otherwise the members are made, as in tsgo.
+  `testdata/regressions/lazy-mapped-listing-order`.
+
+Testing the names only after the table was made, or only outside of type resolutions, left 9 and 6 of the 10.
+
+One thing stays as it was in 53c59aa: `some_property_reduces_to_never` leaves out one mapped constituent and looks its
+members up at the end, where tsgo lists all constituents in order. Listing them in order as well was tried. It repaired
+six more of the generated programs, which 53c59aa gets wrong too, and cost 1.4% of the instructions and 1.6 to 3% of the
+peak RSS on mui-docs.
+
 ## Rejected: a conditional type whose check type lacks a required property
 
 `C extends { propTypes: infer T } ? ... : ...` makes an inference context, infers from `C`, instantiates the `extends`
