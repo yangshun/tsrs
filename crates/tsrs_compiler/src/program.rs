@@ -296,6 +296,8 @@ pub struct Program {
     // tsrs-only: the import graph those slots are computed from (`checkerpool::get_import_adjacency`), which a program
     // made by `reuse_program` takes over: it has the same files at the same indices with the same imports.
     pub tsgo_import_adjacency: OnceLock<Arc<[Vec<usize>]>>,
+    // tsrs-only: `checkerpool::import_circles`, built on first use.
+    pub(crate) import_circles: OnceLock<FxHashMap<P<SourceFile>, P<SourceFile>>>,
     // tsrs-only: `ProgramOptions::checker_recycling`.
     pub(crate) checker_recycling: bool,
     canonical_diagnostics: bool,
@@ -650,6 +652,7 @@ pub fn new_program(ctx: &Context, opts: ProgramOptions) -> Result<&'static Progr
         leaf_referred: OnceLock::new(),
         tsgo_check_slots: OnceLock::new(),
         tsgo_import_adjacency: OnceLock::new(),
+        import_circles: OnceLock::new(),
         checker_recycling: opts.checker_recycling,
         canonical_diagnostics: opts.canonical_diagnostics,
         suggestions_unread: opts.suggestions_unread,
@@ -936,6 +939,7 @@ impl Program {
             leaf_referred: OnceLock::new(),
             tsgo_check_slots: OnceLock::new(),
             tsgo_import_adjacency: OnceLock::new(),
+            import_circles: OnceLock::new(),
             checker_recycling: false,
             canonical_diagnostics: self.canonical_diagnostics,
             suggestions_unread: self.suggestions_unread,

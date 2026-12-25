@@ -8,25 +8,22 @@
 //! several checkers each of them repeats that work. (Go makes the same shortcut for an initializer that is itself such a
 //! call: `getQuickTypeOfExpression`.)
 //!
-//! While `Checker::type_only` is set, `resolve_call` returns the signature of such a call at once. The checker that checks
-//! the file checks the call in full afterwards (`check_postponed`), so every diagnostic is reported, by that checker
-//! and once. All checkers follow the same rule, the file's own included: the type of a declaration does not depend on which
-//! checker computed it.
+//! While `Checker::type_only` is set, `resolve_call` returns the signature of such a call at once, if the question comes
+//! from outside the import circle of its file (`is_asked_from_its_circle`). The circle of the file that is being checked
+//! is evaluated as in Go, so every diagnostic is reported, by the checker of its file and once.
 //!
-//! What can differ from Go: a circular reference that runs only through an argument is not one (TS7022 and the like), and
-//! one that runs through other places as well can be entered, and reported, at another declaration. An argument that names
-//! the declaration it is part of is recognized (`can_come_back`) and evaluated as in Go; one that comes back through
+//! Why the circle: when an argument is checked matters. What Go finds for a variable at a loop depends on where it is
+//! asked for first, and Go keeps that answer (`flowLoopCache`). In a loop that assigns `saved = state` and
+//! `state = saved` the type of `saved` lacks a part if it is computed while that of `state` is. The argument of a call
+//! can be the first to ask for the return type of a function with a loop, and so for its variables, or make a declaration
+//! circular. But all it can refer to is what the file of the call can refer to. If that is not the file being checked,
+//! nothing that it asks for changes what is reported here. A checker that comes to a file of the circle later evaluates
+//! first what it left out in there (`check_postponed`).
+//!
+//! What can differ from Go is the type that other files see for a declaration that is circular through an argument: Go
+//! reports the circle (TS7022 and the like), as the checker of its file does here, and the type is `any`. An argument that
+//! names the declaration it is part of is recognized (`can_come_back`) and evaluated as in Go; one that comes back through
 //! another declaration is not. This is why only the canonical checker history has it.
-//!
-//! When an argument is checked matters as well. What Go finds for a variable at a loop depends on where it is asked for
-//! first, and Go keeps that answer (`flowLoopCache`). In a loop that assigns `saved = state` and `state = saved` the type
-//! of `saved` lacks a part if it is computed while that of `state` is. The first `return` of a function makes Go infer the
-//! return type, so `return finish(saved, state)` asks before the loop is checked, and has to do so here. Hence a call in a
-//! function or a file with a loop is evaluated as in Go (`NodeFlags::HasLoop`). Any other call is checked in full before
-//! the next statement of its file, or before the first if the file is not being checked yet: its arguments can ask for the
-//! return type of a function that has a loop.
-//!
-//! Errors that Go throws away can differ too (`note_discarded_error`).
 
 use crate::*;
 use std::rc::Rc;
@@ -58,64 +55,61 @@ impl Checker {
         result
     }
 
-    /// Has the checker of its `file` evaluate `node` in full: a call whose arguments were left out, or a declaration whose
-    /// type came from another checker (sharedresults.rs).
+    /// Whether `file` is the file that is being checked, or in an import circle with it: each can refer to what the other
+    /// declares.
+    #[inline]
+    pub(crate) fn is_asked_from_its_circle(&self, file: P<SourceFile>) -> bool {
+        self.checking_file.is_some_and(|checking| {
+            checking == file
+                || self.program.import_circle(checking) == self.program.import_circle(file)
+        })
+    }
+
+    /// Notes that `node` in `file` has not been evaluated in full, for the case that this checker checks a file of the same
+    /// import circle later: a call whose arguments were left out, or a declaration whose type came from another checker
+    /// (sharedresults.rs).
     pub(crate) fn check_later(&mut self, file: P<SourceFile>, node: P<Node>) {
-        if self.checking_file == Some(file) {
-            self.postponed.push(node);
-            return;
-        }
-        let links = self.source_file_links.get(file);
-        if !links.type_checked.get() {
-            links.postponed.borrow_mut().push(node);
+        if !self.source_file_links.get(file).type_checked.get() {
+            let circle = self.program.import_circle(file);
+            self.source_file_links.get(circle).postponed.borrow_mut().push(node);
         }
     }
 
-    /// Evaluates what `check_later` put off in the file that is being checked. While something is being computed it does
-    /// nothing: the next statement asks again.
-    #[cold]
-    pub(crate) fn check_postponed(&mut self) {
-        if self.checks_postponed
-            || self.type_only
-            || self.type_resolutions.len() != self.abandoned_type_resolutions
-            || !self.flow_loop_stack.is_empty()
-            || !self.contextual_infos.is_empty()
-            || !self.inference_context_infos.is_empty()
-        {
+    /// Before the check of `file`: evaluates what `check_later` put off in its import circle.
+    pub(crate) fn check_postponed(&mut self, file: P<SourceFile>) {
+        let circle = self.program.import_circle(file);
+        let mut nodes = self.source_file_links.get(circle).postponed.take();
+        if nodes.is_empty() {
             return;
         }
-        self.checks_postponed = true;
+        // The order in which they were put off depends on the files that were checked before.
+        nodes.sort_by_cached_key(|&node| {
+            let file = ast::get_source_file_of_node(node).map(|file| file.path().clone());
+            (file, node.pos().order_key(), node.end().order_key())
+        });
+        nodes.dedup();
         let save_current_node = self.current_node;
-        let save_within_unreachable_code = std::mem::take(&mut self.within_unreachable_code);
-        while !self.postponed.is_empty() {
-            // The order in which they were put off depends on the files that were checked before.
-            let mut nodes = std::mem::take(&mut self.postponed);
-            nodes.sort_by_key(|node| (node.pos().order_key(), node.end().order_key()));
-            nodes.dedup();
-            for node in nodes {
-                self.current_node = Some(node);
-                self.instantiation_count = 0;
-                match node.kind() {
-                    Kind::CallExpression | Kind::NewExpression => {
-                        self.signature_links.get(node).resolved_signature.set(None);
-                        self.check_expression(node);
-                    }
-                    Kind::VariableDeclaration => {
-                        self.check_declaration_initializer(node, CheckMode::Normal, None);
-                    }
-                    _ => {
-                        self.get_return_type_from_body(node, CheckMode::Normal);
-                    }
+        for node in nodes {
+            self.current_node = Some(node);
+            self.instantiation_count = 0;
+            match node.kind() {
+                Kind::CallExpression | Kind::NewExpression => {
+                    self.signature_links.get(node).resolved_signature.set(None);
+                    self.check_expression(node);
+                }
+                Kind::VariableDeclaration => {
+                    self.check_declaration_initializer(node, CheckMode::Normal, None);
+                }
+                _ => {
+                    self.get_return_type_from_body(node, CheckMode::Normal);
                 }
             }
         }
-        self.within_unreachable_code = save_within_unreachable_code;
         self.current_node = save_current_node;
-        self.checks_postponed = false;
     }
 
-    /// The signature of the call `node` if its type is known without a look at the arguments. They are then checked with
-    /// the file of `node`.
+    /// The signature of the call `node` if its type is known without a look at the arguments, and nothing in the import
+    /// circle that is being checked depends on when they are looked at.
     pub(crate) fn get_signature_without_arguments(
         &mut self,
         node: P<Node>,
@@ -129,6 +123,10 @@ impl Checker {
         {
             return None;
         }
+        let file = ast::get_source_file_of_node(node)?;
+        if self.is_asked_from_its_circle(file) {
+            return None;
+        }
         let signature = match candidates {
             [single] if single.type_parameters().is_empty() => *single,
             _ if type_arguments.is_empty() => {
@@ -136,7 +134,6 @@ impl Checker {
             }
             _ => self.get_signature_of_type_arguments(node, candidates, type_arguments)?,
         };
-        let file = ast::get_source_file_of_node(node)?;
         if self.can_come_back(file, node) {
             return None;
         }
@@ -297,61 +294,6 @@ impl Checker {
         false
     }
 
-    /// An error is thrown away if it is found while the text of an error is made inside the text of another error
-    /// (`MAX_SERIALIZATION_LEVEL`). What was computed is kept, so in Go nothing reports it later. Which errors that
-    /// happens to depends on what was computed before, and so on the order of the files, on the checker that has them
-    /// and on the arguments that were left out.
-    #[cold]
-    pub(crate) fn note_discarded_error(&mut self, error: P<Diagnostic>) {
-        if let Some(file) = error.file()
-            && self.checking_file != Some(file)
-            && !self.source_file_links.get(file).type_checked.get()
-        {
-            self.discarded_errors.push(error);
-        }
-    }
-
-    /// Before the check of `file`: has it find the errors again that were thrown away while another file was checked, as
-    /// if `file` were the first one. The results on the way from the statement to the place of the error are dropped.
-    #[cold]
-    pub(crate) fn forget_discarded_errors(&mut self, file: P<SourceFile>) {
-        let (here, elsewhere) = std::mem::take(&mut self.discarded_errors)
-            .into_iter()
-            .partition::<Vec<_>, _>(|error| error.file() == Some(file));
-        self.discarded_errors = elsewhere;
-        if here.is_empty() {
-            return;
-        }
-        let reported = self.file_diagnostics_so_far(file);
-        for error in here {
-            // The same error can have been found again, perhaps with other types in its text.
-            let Some(range) = error.loc().filter(|&range| {
-                !reported.iter().any(|r| r.code() == error.code() && r.loc() == Some(range))
-            }) else {
-                continue;
-            };
-            let mut around = Some(file.as_node());
-            while let Some(node) = around {
-                if ast::is_expression(node) || ast::is_type_node(node) {
-                    self.type_node_links.get(node).resolved_type.set(None);
-                }
-                if ast::is_call_like_expression(node) {
-                    self.signature_links.get(node).resolved_signature.set(None);
-                }
-                self.symbol_node_links.get(node).resolved_symbol.set(None);
-                around = None;
-                node.for_each_child(&mut |child| {
-                    let contains = child.pos() <= range.pos() && range.end() <= child.end();
-                    if contains {
-                        around = Some(child);
-                    }
-                    contains
-                });
-            }
-        }
-        self.forget_answers();
-    }
-
     /// The table of `file`, made for the first call in it that is looked at.
     fn get_import_names(&mut self, file: P<SourceFile>) -> Rc<ImportNames> {
         if let Some(names) = self.import_names.get(&file) {
@@ -496,7 +438,10 @@ impl SearchedCall {
 /// The text of the call `node` from the names at the end of its callee on: of `f(1).a.b(x)` it is `a.b(x`. A call in the
 /// callee is looked at on its own.
 fn get_searched_text(file: P<SourceFile>, node: P<Node>) -> Option<&'static str> {
-    let mut first = node.expression()?;
+    let mut first = ast::skip_outer_expressions(
+        node.expression()?,
+        ast::OuterExpressionKinds::All | ast::OuterExpressionKinds::Comma,
+    );
     while ast::is_property_access_expression(first) {
         let object = first.expression()?;
         if !(ast::is_property_access_expression(object)

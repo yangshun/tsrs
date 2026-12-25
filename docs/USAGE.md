@@ -47,7 +47,7 @@ preserves this upstream behavior; see the [known cases](../notes/open-history-de
 | Additional checker caches | Caches of answers that create and instantiate nothing when they are computed again (unions, indexed accesses, inference walks, contextual types, repeated expression checks); a cache for `keyof` over mapped/union types and remapped-type generic checks that keeps the types created and the instantiation counts tsgo's; key-property search, contextual-type lookups and const type-parameter checks instantiate as tsgo does | The same caches, plus a steady-state cache for verified top-level alias instantiations during member resolution; skips the instantiations of subtype reduction's key-property search, of a repeated contextual-type lookup, of the lookup that only finds deprecated properties of an object literal or JSX element (one-shot compilation and `--build`), of the const type-parameter check of a contextual type without type variables and of union members a distributive conditional type's literal tag rules out, which can leave a statement under the TS2589 limit where tsgo reports it |
 | Return-type inference | Go's walk, run to the end | A walk from a call's contextual type to a declared return type that names none of the call's type parameters can infer nothing; it stops after 100,000 steps and the call reports TS2589. tsgo runs it to the end, which took 10.2M steps and 6.6 s on one call in elysia. A call that needs more steps gets this TS2589 even where tsgo stays under its own limits ([`TSRS_DEAD_RETURN_INFERENCE`](DEBUGGING.md#return-type-inference-that-cannot-add-a-candidate-tsrs_dead_return_inference)) |
 | Shared results | Off | One-shot compilations with more than one checker (not watch mode or `--build`): a checker builds an unannotated top-level variable's type from another checker's finished result instead of computing it again ([`TSRS_SHARED_RESULTS`](DEBUGGING.md#shared-declaration-results-between-checkers-tsrs_shared_results)) |
-| Types of declarations | Computed as tsgo does: every argument of every call in an initializer or a returned expression is checked on the way | One-shot compilations and `--build`: the arguments of a call that cannot change its type are left to the check of their own file, so checkers that only use the declaration never look at them ([`TSRS_TYPE_ONLY`](DEBUGGING.md#types-of-declarations-without-their-arguments-tsrs_type_only)) |
+| Types of declarations | Computed as tsgo does: every argument of every call in an initializer or a returned expression is checked on the way | One-shot compilations and `--build`: a checker that only uses a declaration does not look at the arguments of calls that cannot change its type; the declaration's file, and files that import each other with it, compute the type as tsgo does ([`TSRS_TYPE_ONLY`](DEBUGGING.md#types-of-declarations-without-their-arguments-tsrs_type_only)) |
 | Type members | The reference's member layouts: class, interface and tuple members are instantiated on first use | The same, plus lazy members of mapped types over `keyof T` (`Partial`) and shortcuts for conditional/inference mappers and tuple literal indexes |
 | Declaration parsing | Eager | Lazy `.d.ts` member parsing in batch/incremental compilation and non-watch builds when declaration checking is skipped |
 | Finished leaf files | Freed on eligible one-shot `--noEmit` runs, including cold and warm incremental checks | Freed on eligible non-incremental one-shot `--noEmit` runs |
@@ -73,19 +73,14 @@ with declaration output. See the
   cases can add or remove diagnostics, change their locations or message text, and change the exit status;
   see [known cases](../notes/open-history-dependence.md) and the
   [compatibility table](COMPATIBILITY.md#what-it-does-and-doesnt-do).
-- Fast mode does not find a circular type that goes through an argument which cannot change the type of its call, unless
-  the argument names the declaration that it is part of: `name`, `this.name`, `Namespace.name`, or anything that is
-  imported from its own module. A name that another module gives it (`export { name as other } from`) is not found. Two
-  functions without return types that only call each other inside such arguments have a type then, where tsgo reports
-  TS7023. So has a variable whose type is named by the parameter types of a function that such an argument calls (TS7022
-  and TS2502 with tsgo; [notes](../notes/perf-type-only-evaluation.md)). If the circle also runs through other places,
-  both report it, but not always at the same declaration.
-- tsgo throws an error away if it finds it while it makes the message of an error inside the message of another one.
-  Fast mode checks some arguments on their own and then reports such an error, the same in every run. If the place of
-  the error is in a file that is checked later, fast mode reports it there, as tsgo does if that file comes first
-  ([notes](../notes/perf-type-only-evaluation.md#errors-that-tsgo-throws-away)).
-- The type of a property can refer to the intersection type that has the property. Fast mode can find such a circle from
-  another side than tsgo and report it at another declaration, or where tsgo reports nothing (TS2502, TS7022, TS7023).
+- A declaration can be circular through an argument that cannot change the type of its call, as two functions without
+  return types that only call each other inside such arguments. Fast mode reports that as tsgo does (TS7022, TS7023). But
+  a file that uses such a declaration, and is not imported by the declaration's file in turn, can get the type without the
+  circle where tsgo has `any`. The errors in it can then differ, also from run to run
+  ([notes](../notes/perf-type-only-evaluation.md#where-tsgo-reports-something-else)).
+- The type of a property can refer to the intersection type that has the property, and an interface can extend a mapped
+  type of itself. Fast mode can find such a circle from another side than tsgo and report it at another declaration or
+  with other errors (TS2312, TS2430, TS2502, TS2615, TS7022, TS7023), or where tsgo reports nothing.
 - Fast mode reduces memory use through lazy type members and lazy declaration parsing. Additional checker threads
   and caches can offset those savings; the overall speed and peak-memory impact depends on the workload.
 - In one-shot compilations, whether a checker computes a shared declaration's type or reuses another checker's

@@ -150,6 +150,14 @@ impl tsrs_checker::Program for Program {
             .copied()
     }
 
+    fn import_circle(&self, file: P<SourceFile>) -> P<SourceFile> {
+        self.import_circles
+            .get_or_init(|| crate::checkerpool::import_circles(self))
+            .get(&file)
+            .copied()
+            .unwrap_or(file)
+    }
+
     fn diagnostics_slot(&self, file: P<SourceFile>) -> Option<(u32, bool)> {
         if self.skip_type_checking(file, false) {
             return None;

@@ -28,11 +28,11 @@
 //!   the anchoring declarations, `createTypeReference`, literal types and `getUnionType`, all of which intern. It
 //!   ends at the same object its own computation would have ended at, since that computation would have built the
 //!   same interned types; shadow mode checks exactly that.
-//! - **The declaration's own file.** What Go finds for a variable at a loop depends on where it is asked for first
-//!   (typeonly.rs), so the checker of a file must ask for what a computation asks for no later than the computation would
-//!   have. While a file is being checked its own declarations are not imported: the first `return` of a function infers
-//!   the return type, as in Go. What was imported before is computed before the first statement (`check_later`). The
-//!   checker of a file evaluates all of this anyway.
+//! - **The files that import each other with the declaration's.** What Go finds for a variable at a loop depends on where
+//!   it is asked for first (typeonly.rs), so a checker must ask for what a computation asks for no later than the
+//!   computation would have. While one of these files is being checked their declarations are not imported: the first
+//!   `return` of a function infers the return type, as in Go. What was imported before is computed before the first
+//!   statement (`check_later`).
 //! - **Not copied:** everything else the computation would have done in this checker: the types of the declarations
 //!   and expressions it went through, node links, relation and instantiation cache entries, the intermediate types.
 //!   They are computed again if and when this checker needs them, later than in a sequential history, so this
@@ -494,8 +494,8 @@ impl Checker {
         let key = self.shared_results_key(declaration, 0);
         let found = store().get(key);
         if self.shared_results == SharedResultsMode::On
-            && self.checking_file != Some(decl_file)
             && let Some(Entry::Desc(desc)) = &found
+            && !self.is_asked_from_its_circle(decl_file)
             && !self.shared_results_resolving(symbol)
         {
             if let Some(t) = self.shared_results_build(desc) {
@@ -537,8 +537,8 @@ impl Checker {
         let key = self.shared_results_key(declaration, 1);
         let found = store().get(key);
         if self.shared_results == SharedResultsMode::On
-            && self.checking_file != Some(decl_file)
             && let Some(Entry::Desc(desc)) = &found
+            && !self.is_asked_from_its_circle(decl_file)
         {
             if let Some(t) = self.shared_results_build(desc) {
                 count(&FN_IMPORTED);

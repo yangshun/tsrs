@@ -1,4 +1,4 @@
-// tsgo throws the error in the inner m away. With --fast the argument is checked after d has its type, and it is reported.
+// tsgo throws the error in the inner m away. With --fast the argument was once checked after d had its type: one error more.
 import { text } from "./t";
 interface I { a: 1 }
 export const d = { b: 1, m() { return [text({ m() { return I; } })]; } };

@@ -104,3 +104,10 @@ fn a_type_made_of_half_known_members_is_not_shared() {
 fn the_checker_of_a_file_infers_its_return_types_itself() {
     assert_expected_in_every_run("regressions/shared-results-loop-order");
 }
+
+/// The same for the files that import each other with it: what a declaration in one of them asks for at a loop in another
+/// has to be asked for before that loop is checked, so nothing there is taken from the store and no argument left out.
+#[test]
+fn the_files_of_an_import_circle_are_evaluated_in_order() {
+    assert_expected_in_every_run("regressions/type-only-import-circles");
+}

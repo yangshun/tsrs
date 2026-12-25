@@ -138,11 +138,9 @@ impl Checker {
             if crate::uniontrace::enabled() {
                 crate::uniontrace::report_check_file(self, source_file, None);
             }
-            if !self.discarded_errors.is_empty() {
-                self.forget_discarded_errors(source_file);
+            if self.leaves_out_arguments || self.imports_shared_results() {
+                self.check_postponed(source_file);
             }
-            // Before anything of the file is evaluated, which can add to the list.
-            self.postponed = links.postponed.take();
             self.run_deferred_type_argument_checks(source_file);
             // Grammar checking
             self.check_grammar_source_file(source_file);
@@ -157,9 +155,6 @@ impl Checker {
             }
             if !source_file.is_declaration_file() && !self.is_canceled() {
                 self.check_unused_renamed_binding_elements();
-            }
-            if !self.postponed.is_empty() {
-                self.check_deferred_nodes(source_file);
             }
             self.produce_deferred_diagnostics();
             self.reported_unreachable_nodes.clear();
@@ -259,9 +254,6 @@ impl Checker {
     // checker.go:2282
     pub(crate) fn check_source_element(&mut self, node: Option<P<Node>>) -> bool {
         if let Some(node) = node {
-            if !self.postponed.is_empty() {
-                self.check_postponed();
-            }
             let save_current_node = self.current_node;
             let save_within_unreachable_code = self.within_unreachable_code;
             let save_type_only = std::mem::replace(&mut self.type_only, false);
@@ -502,9 +494,6 @@ impl Checker {
         // Go's OrderedSet.Values() enumerates items added during iteration.
         let mut i = 0;
         loop {
-            if !self.postponed.is_empty() {
-                self.check_postponed();
-            }
             let Some(&node) = links.deferred_nodes.borrow().get_index(i) else {
                 break;
             };

@@ -1,7 +1,8 @@
 // Checking publisher.ts calls f() before computing v = !f(). Only the first call reports TS2705
 // in lib.ts. Put lib.es5.d.ts on lib.ts's checker to give the other checker time to publish v.
 // In the return type case, g() returns !f() instead of assigning it to v.
-// Each run must have Go's output, even if the two checkers happen to race.
+// The files import each other, so lib.ts's checker computes v itself instead of taking it, and its call of f() reports the
+// error as in Go. Each run must have Go's output, even if the two checkers happen to race.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -70,7 +71,7 @@ fn check(dir: &Path, assignment: &str, mode: Mode) -> String {
 }
 
 #[test]
-fn importing_a_cached_type_keeps_the_error_and_uses_its_directive() {
+fn a_type_of_the_import_circle_is_not_imported_and_its_error_uses_its_directive() {
     for (suffix, mode) in [
         ("", Mode::Check),
         ("", Mode::Incremental),
@@ -81,12 +82,13 @@ fn importing_a_cached_type_keeps_the_error_and_uses_its_directive() {
         ("-ignored", Mode::Check),
     ] {
         let dir = case(suffix);
-        let mut imported = false;
+        let mut published = false;
         for _ in 0..5 {
             let log = check(&dir, "file:checkers.txt", mode);
-            imported |= log.contains("tsrs: shared results: 1 imported,");
+            assert!(log.contains("tsrs: shared results: 0 imported,"), "{}: {log}", dir.display());
+            published |= log.contains(" 0 imported, 1 published,");
         }
-        assert!(imported, "{} {mode:?}: no run imported a shared result", dir.display());
+        assert!(published, "{} {mode:?}: no run published a result", dir.display());
     }
 }
 

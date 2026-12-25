@@ -85,6 +85,12 @@ pub trait Program: Send + Sync {
         None
     }
 
+    /// Not in Go: the first file of the import circle that `file` is in: two files are in one if each can refer to what
+    /// the other declares (`Checker::is_asked_from_its_circle`). `file` itself if there is no other in its circle.
+    fn import_circle(&self, _file: P<SourceFile>) -> P<SourceFile> {
+        self.source_files()[0]
+    }
+
     /// Not in Go: whether nothing will ask this program's checkers for suggestion diagnostics (the CLI).
     fn suggestions_unread(&self) -> bool {
         false

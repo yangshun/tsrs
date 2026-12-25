@@ -1,0 +1,23 @@
+label.ts(2,17): error TS7023: 'label' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+names.ts(6,14): error TS7022: 'sub' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+names.ts(7,14): error TS7022: 'element' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+names.ts(8,14): error TS7022: 'whole' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+tree.ts(5,17): error TS7023: 'walk' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+tree.ts(6,9): error TS7022: 'title' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+uses.ts(11,32): error TS2322: Type '"busy" | "done"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.
+uses.ts(11,48): error TS2322: Type '"busy" | "done"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.
+uses.ts(11,57): error TS2322: Type '"busy" | "done"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.
+uses.ts(11,65): error TS2322: Type '"string" | "text"' is not assignable to type 'never'.
+  Type '"string"' is not assignable to type 'never'.
+uses.ts(11,87): error TS2322: Type '"busy" | "done"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.
+uses.ts(11,94): error TS2322: Type 'string[]' is not assignable to type 'never'.
+uses.ts(11,101): error TS2322: Type '"busy" | "done"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.
+uses.ts(11,111): error TS2322: Type '"busy" | "done"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.
+uses.ts(11,118): error TS2322: Type 'Generator<"stop" | "work", void, unknown>' is not assignable to type 'never'.
+uses.ts(11,129): error TS2322: Type 'string[]' is not assignable to type 'never'.

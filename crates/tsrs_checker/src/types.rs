@@ -795,7 +795,8 @@ pub struct SourceFileLinks {
     pub(crate) external_helpers_module: Cell<Option<P<Symbol>>>,
     pub(crate) requested_external_emit_helpers: Cell<ExternalEmitHelpers>,
     pub(crate) deferred_nodes: RefCell<OrderedSet<P<Node>>>,
-    /// tsrs-only: what is to be evaluated in full before the first statement of the file (typeonly.rs, `check_later`).
+    /// tsrs-only: what is to be evaluated in full before a file of this one's import circle is checked, if this is the first
+    /// file of the circle (typeonly.rs, `check_later`).
     pub(crate) postponed: RefCell<Vec<P<Node>>>,
     pub(crate) identifier_check_nodes: RefCell<Vec<P<Node>>>,
     pub(crate) local_jsx_namespace: Cell<&'static str>,

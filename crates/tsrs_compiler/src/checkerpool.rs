@@ -2808,20 +2808,17 @@ fn undirected(targets: &[Vec<usize>]) -> Vec<Vec<usize>> {
     adjacent_files
 }
 
-// tsrs-only: the length of the longest chain of in-program imports below each file. The files of a strongly connected
-// component (an import cycle) share a depth: one more than the deepest component they import from outside it.
-// Iterative Tarjan: components complete in reverse topological order, so every component a completed one imports
-// from has its depth already.
-pub fn import_depths(targets: &[Vec<usize>]) -> Vec<u32> {
+// tsrs-only: numbers the strongly connected components of a graph (for imports: the import circles) in the order in
+// which they are complete, so each after all that it refers to. `edge(v, k)` is the `k`th node that `v` refers to.
+// Iterative Tarjan.
+fn components(n: usize, edge: impl Fn(usize, usize) -> Option<usize>) -> Vec<u32> {
     const NONE: u32 = u32::MAX;
-    let n = targets.len();
     let mut index = vec![NONE; n];
     let mut low = vec![0u32; n];
-    let mut on_stack = vec![false; n];
     let mut component = vec![NONE; n];
-    let mut component_depth: Vec<u32> = Vec::new();
+    let mut count = 0u32;
     let mut stack: Vec<usize> = Vec::new();
-    // (file, next target to visit)
+    // (node, next edge to visit)
     let mut work: Vec<(usize, usize)> = Vec::new();
     let mut next = 0u32;
     for root in 0..n {
@@ -2832,20 +2829,19 @@ pub fn import_depths(targets: &[Vec<usize>]) -> Vec<u32> {
         low[root] = next;
         next += 1;
         stack.push(root);
-        on_stack[root] = true;
         work.push((root, 0));
         while let Some(top) = work.last_mut() {
             let (v, k) = *top;
-            if let Some(&w) = targets[v].get(k) {
+            if let Some(w) = edge(v, k) {
                 top.1 += 1;
                 if index[w] == NONE {
                     index[w] = next;
                     low[w] = next;
                     next += 1;
                     stack.push(w);
-                    on_stack[w] = true;
                     work.push((w, 0));
-                } else if on_stack[w] {
+                } else if component[w] == NONE {
+                    // Still on the stack.
                     low[v] = low[v].min(index[w]);
                 }
                 continue;
@@ -2855,26 +2851,74 @@ pub fn import_depths(targets: &[Vec<usize>]) -> Vec<u32> {
                 low[u] = low[u].min(low[v]);
             }
             if low[v] == index[v] {
-                let c = component_depth.len() as u32;
                 let start = stack.iter().rposition(|&x| x == v).unwrap();
-                for &x in &stack[start..] {
-                    component[x] = c;
-                    on_stack[x] = false;
+                for x in stack.drain(start..) {
+                    component[x] = count;
                 }
-                let mut depth = 0;
-                for &x in &stack[start..] {
-                    for &w in &targets[x] {
-                        if component[w] != c {
-                            depth = depth.max(component_depth[component[w] as usize] + 1);
-                        }
-                    }
-                }
-                stack.truncate(start);
-                component_depth.push(depth);
+                count += 1;
             }
         }
     }
-    component.iter().map(|&c| component_depth[c as usize]).collect()
+    component
+}
+
+// tsrs-only: the length of the longest chain of in-program imports below each file. The files of an import circle
+// share a depth: one more than the deepest circle they import from outside it.
+pub fn import_depths(targets: &[Vec<usize>]) -> Vec<u32> {
+    let component = components(targets.len(), |v, k| targets[v].get(k).copied());
+    let mut depth = vec![0u32; targets.len()];
+    // What a component refers to has a lower number, so its depth is known.
+    let mut order: Vec<usize> = (0..targets.len()).collect();
+    order.sort_unstable_by_key(|&file| component[file]);
+    for file in order {
+        let c = component[file] as usize;
+        for &target in &targets[file] {
+            let t = component[target] as usize;
+            if t != c {
+                depth[c] = depth[c].max(depth[t] + 1);
+            }
+        }
+    }
+    component.iter().map(|&c| depth[c as usize]).collect()
+}
+
+// tsrs-only: the files that are in an import circle with others, each with the first file of its circle in program
+// order. Two files are in one if each can refer to what the other declares: through imports, or because a file declares
+// something that is visible without an import, in the global scope or by adding to another module. Read by the checker
+// (typeonly.rs, sharedresults.rs).
+pub(crate) fn import_circles(program: &Program) -> FxHashMap<P<SourceFile>, P<SourceFile>> {
+    let files = &program.files;
+    let n = files.len();
+    let targets = get_import_targets(program, false);
+    // One that has neither imports nor code leads nowhere.
+    let visible_without_import: Vec<usize> = (0..n)
+        .filter(|&i| {
+            let file = files[i];
+            (!ast::is_external_or_common_js_module(file) || !file.module_augmentations().is_empty())
+                && !(targets[i].is_empty()
+                    && (file.is_declaration_file.get() || ast::is_json_source_file(file)))
+        })
+        .collect();
+    // Node `n` stands for what is visible without an import.
+    let component = components(n + 1, |v, k| {
+        if v == n {
+            return visible_without_import.get(k).copied();
+        }
+        let of_file = &targets[v];
+        if k == of_file.len() { Some(n) } else { of_file.get(k).copied() }
+    });
+    let mut first = vec![usize::MAX; n + 1];
+    let mut circles = FxHashMap::default();
+    for (i, &file) in files.iter().enumerate() {
+        let f = &mut first[component[i] as usize];
+        if *f == usize::MAX {
+            *f = i;
+        } else {
+            circles.insert(files[*f], files[*f]);
+            circles.insert(file, files[*f]);
+        }
+    }
+    circles
 }
 
 // tsrs-only (notes/perf-deep-files.md): the files at the top of the import graph, which their owner checks first and

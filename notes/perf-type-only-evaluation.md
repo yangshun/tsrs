@@ -28,15 +28,18 @@ does not depend on its arguments:
 
 With more than one candidate, none may have a type predicate: narrowing asks for the exact overload.
 
-The checker that checks the file clears the signature and checks the call in full (`check_later`), so each error is found
-once, by the checker that reports it. Checkers that only use the file never look at the arguments. The same rule holds
-for the file's own checker: a type must not depend on who computed it, or the output would depend on which checker got
-which file.
+Nothing is left out if the question comes from the file itself or from a file of the same **import circle**: files that
+import each other, directly or through others (the strongly connected components of the import graph,
+`Program::import_circle`; scripts and files with global or module augmentations count as imported by all). There every
+argument is evaluated when tsgo does it. If a checker has left something out in a circle and then gets one of its files
+to check, it evaluates that first (`check_postponed`). So each error is found once, by the checker that reports it, and
+a checker that only uses a file never looks at the arguments in it.
 
-## When the argument is checked
+## Why nothing is left out in the circle
 
-The first version put the call on the list of deferred nodes, so its arguments were checked after all statements of the
-file. A review found false errors in ordinary code, with nothing circular in it (`testdata/regressions/loop-asked-from-return`):
+It matters when an argument is evaluated. The first versions left arguments out in the file that is being checked as
+well and came back to them later. Reviews found false errors in ordinary code, with nothing circular in it
+(`testdata/regressions/loop-asked-from-return`):
 
 ```ts
 export function scan(input: string) {
@@ -61,57 +64,42 @@ Go keeps the type it finds for a variable at a loop (`flowLoopCache`), and that 
 - After a `finally` block only the normal end of the `try` block counts. Within the block, and at a loop in it, all ends do.
 
 The early `return` makes Go infer the return type, so `finish(saved, state)` asks before the loop is checked. With its
-arguments left out the loop asked first. In 7,200 generated functions with loops 111 had another output, 20 of them
-without an error in tsgo. Now:
+arguments left out the loop asked first.
 
-1. Nothing is left out in a function or a file with a loop in its own control flow, or anywhere inside one. The binder
-   marks them (`NodeFlags::HasLoop`).
-2. Any other call is checked in full before the next statement of the file is, or before the first statement if the file is
-   not being checked yet. Its arguments can ask for the return type of another function that has a loop. This waits while a
-   type is being computed. An empty stack of type resolutions is not the test for that: like Go, tsrs leaves the resolution
-   of the type of `module.exports` on it (`testdata/regressions/type-only-after-module-exports`).
-3. A call of a declaration that it is part of is evaluated as in Go. `function f(x: number) { switch (f(x - 1)) { case 1:
-   die() } switch (f(x)) { case 1: return 1 } }` is circular, but tsgo does not see it: `x` asks whether the first `switch`
-   ends, which is just being found out and therefore settled as "no".
+The argument that asks need not be in the function with the loop. It can be in another function, in a constant, or in
+another file: `export const texts = [report(run(3))]` in one file, and the loop of `run` in a second one that reads
+`texts.length`. Three rules in turn missed such cases, and each repair was found incomplete by the next review:
+
+1. evaluate everything in functions with a loop, and other calls before the next statement of the file;
+2. also evaluate a call that names the declaration it is part of, found by a search of the source text;
+3. note the places of errors that tsgo's limit throws away (below), and compute them again.
+
+What an argument can refer to is bounded by what its file can refer to, though. tsgo checks a file after the files that
+it imports. So only the arguments in files that import the file being checked in turn can ask for something in it before
+its own statements do, and these are the files of its circle. The rule needs no search for loops or names.
+`testdata/regressions/type-only-import-circles` has the programs of the reviews. In 524 generated and hand-written
+programs `--fast` with one checker now prints what tsgo prints; with rules 1 to 3 it was wrong in 17 of them.
 
 Shared results had the same fault from the start: the checker of `scan`'s file took the return type from another checker
-and asked at the loop first. The checker of a file now infers the types of its own declarations itself
+and asked at the loop first. Declarations of the circle are therefore not imported while one of its files is checked
 (`testdata/regressions/shared-results-loop-order`).
-
-Not covered: a left-out argument in one file that calls a function in a second file whose loop reads a constant of the
-first. tsgo prints the same error with 4 checkers and none with one.
 
 ## Where tsgo reports something else
 
-An argument can make a declaration circular (TS7022, TS7023, TS7024): `function a() { return wrap(() => a()) }`. Leaving the
-argument out finds a type where tsgo reports an error. The arguments of a call are therefore evaluated as in Go if they
-name a declaration around the call that has its type from its initializer or body (`can_come_back`, a search of the
-source text). That covers direct recursion. It does not cover a way back through another declaration:
-`testdata/regressions/type-only-differences` has two functions that refer to each other, each in an argument, and a
-variable whose type is named by the parameter type of a function that the argument calls.
+An argument can make a declaration circular (TS7022, TS7023, TS7024): `function a() { return wrap(() => a()) }`, or two
+functions that each call the other in an argument. In the circle of its file that is reported as in Go. A file outside
+the circle can ask first: the declaration then has the type that it has without the circle, where tsgo has `any`, and an
+error that depends on it can be there or not, depending on which checker got which file.
 
-A loop is another way back: `while (text) { const match = /x/.exec(text)!; text = match[0]; }` is circular for tsgo, since
-the type of `text` at the call includes what the loop assigns. A review found that `--fast` accepted such loops, with
-nothing else to report about them. The arguments of a call in a function with a loop are always evaluated
-(`testdata/regressions/type-only-own-names/loops.ts`).
-
-In a circle that also runs through other places than arguments, leaving one out changes where it is entered: tsgo and
-`--fast` can then report it at different declarations, or `--fast` reports one more. Generated circular programs do this
-now and then. 8,400 generated programs in which tsgo finds no circular type had the same output.
-
-The search at first looked only for `name`, `this.name` and `Class.name` on one line, and missed the circular
-declarations of `testdata/regressions/type-only-own-names` without a word: `this` and the member on two lines, `this!.name`,
-`this["name"]`, `{ name } = this`, another instance of the class, `Namespace.name`, a module that imports itself. It now
-takes every place where the name of a class member is a word of its own, `this` and the class as values, and for variables
-and functions also `x.name` where `x` is a namespace around the declaration or an imported one.
-
-A second review found 18 more circular declarations that `--fast` accepted
-(`testdata/regressions/type-only-imported-names`). An import from the file itself counts wherever one of its names is,
-whatever the name is, and any imported name `x` can be the namespace in `x.name`. After `import(...)`, a call or a type,
-every `.name` counts. The aliases `import A = N` and the properties of `globalThis`, `window` and `self` are looked at
-too. What imports call things is in a table for each file (`ImportNames`): going through the imports for each call made
-a file with 6,000 renamed imports take 0.77 s instead of 0.63 (0.58 now). Still not found: a name that another module
-gives the declaration, `import { y } from "./barrel"` with `export { x as y } from "./module"` there.
+To keep that rare, an argument that names the declaration it is part of is evaluated for such questions too
+(`can_come_back`, a search of the source text). It takes every place where the name of a class member is a word of its
+own, `this` and the class as values, for variables and functions also `x.name` where `x` is a namespace around the
+declaration or an imported one, every name that is imported from the file itself, every `.name` after `import(...)`, the
+aliases `import A = N`, and the properties of `globalThis`, `window` and `self`
+(`testdata/regressions/type-only-own-names`, `type-only-imported-names`). What imports call things is in a table for
+each file (`ImportNames`): going through the imports for each call made a file with 6,000 renamed imports take 0.77 s
+instead of 0.63 (0.58 now). A way back through another declaration, or through a name that another module gives the
+declaration, is not found.
 
 In the default value of a parameter no argument is left out. The type of the parameter is asked for with the signature of
 its function, whether that has a return type or not, by a call of the function and by whatever compares its type. That
@@ -134,40 +122,50 @@ With these rules no baseline of the compiler suites changes in fast mode. Withou
 ## Errors that tsgo throws away
 
 The text of an error can need a type that is computed for it, and that can find an error, whose text needs another type.
-At the third level tsgo throws the error away (`maxSerializationLevel`) but keeps the types, so nothing reports it later.
-Whether that happens depends on what was computed before. Leaving out an argument changes that in both directions:
+At the third level tsgo throws the error away (`maxSerializationLevel`) but keeps the types, so nothing reports it
+later. Whether that happens depends on what was computed before. While arguments were left out in the file that is being
+checked, `--fast` lost such errors or had more of them than tsgo (`testdata/regressions/type-only-discarded-errors`). A
+version that noted the place of an error it threw away, and dropped the results around it before it checked that file,
+was wrong in other programs.
 
-- What the argument refers to is first computed inside such a text. The error was lost, in some runs or in all
-  (`testdata/regressions/type-only-discarded-errors`, and 4 of 4,472 generated programs). The same loss occurs without
-  type-only evaluation if the checker has another file first, also in tsgo, so with `--fast` it varied between runs.
-- tsgo looks at the argument inside such a text, `--fast` on its own. The error is then reported, the same in every run
-  (`nested.ts` there).
-
-Now a checker remembers the place of an error that it throws away in a file that it has not checked. Before it checks the
-file it drops the results between the statement and that place (`forget_discarded_errors`), so that the check finds
-the error as if the file came first. Errors thrown away while their own file is checked stay lost, as in tsgo.
+With the circles one checker prints what tsgo prints in all 139 programs of the review of these errors, in every order
+of their files. With several checkers an error is still lost if a checker comes to it three levels deep in a file that
+it checks later (`notes/open-history-dependence.md`, section 8).
 
 Tried instead: a higher limit under the canonical history. With 3, 4, 8 or 16 levels, programs in one file whose errors
 nest that deep print other lines than tsgo, and mostly more (9 errors became 10 to 13, 41 became 48 to 57).
 
 ## Measurements
 
-Linux x86-64, 4 vCPUs, `perf` profile build, `--fast`, medians of 3 interleaved pairs, output byte-identical in every run.
-14 checkers is what `--fast` starts on a machine with 14 cores; on this one read the CPU column.
+Linux x86-64, 4 vCPUs, build without LTO, medians of 5 interleaved rounds, output byte-identical in every run. 14
+checkers is what `--fast` starts on a machine with 14 cores; on this one read the CPU column. The base is 53c59aa. Both
+versions against it have the other changes of December 2026 too: one leaves arguments out everywhere, which was wrong,
+one evaluates the import circle.
 
-| project | checkers | wall | CPU | peak RSS |
-| --- | --- | --- | --- | --- |
-| opencode-core | 14 | 6.09 → 3.56 s (-42.1%) | -43.9% | 1566 → 1074 MB (-31.4%) |
-| opencode-core | 4 | 3.13 → 2.18 s (-24.4%) | -25.7% | -16.3% |
-| t3code-server | 14 | 5.00 → 4.63 s (-7.6%) | -8.9% | -4.6% |
-| t3code-server | 4 | -6.1% (fastest runs) | -4.8% | -4.0% |
-| supabase-studio | 14 | -2.2% | -2.7% | -0.3% |
-| supabase-studio | 4 | -2.5% | -3.1% | -1.2% |
-| mikro-orm | 14 | -1.0% | +0.9% | +0.3% |
-| cal-diy | 14 | +2.0% | +1.5% | -0.9% |
-| mui-docs | 14 | +2.2% | +1.2% | +0.6% |
+| project | checkers | | wall | CPU | peak RSS |
+| --- | --- | --- | --- | --- | --- |
+| opencode-core | 14 | left out everywhere | 5.20 → 2.92 s (-44.0%) | -45.7% | 1590 → 1041 MB (-34.5%) |
+| | | circle as in Go | 5.54 s (+6.5%) | +3.7% | +2.7% |
+| opencode-core | 4 | left out everywhere | 2.45 → 1.81 s (-25.6%) | -26.9% | -18.8% |
+| | | circle as in Go | 2.48 s (+1.4%) | -3.0% | -2.7% |
+| t3code-server | 14 | left out everywhere | 4.34 → 3.64 s (-16.2%) | -16.4% | -11.2% |
+| | | circle as in Go | 3.57 s (-16.3%) | -16.7% | -11.7% |
+| t3code-server | 4 | left out everywhere | -9.3% | -9.6% | -5.6% |
+| | | circle as in Go | -10.0% | -10.2% | -5.7% |
+| mui-docs | 14 | left out everywhere | 3.35 → 2.54 s (-22.7%) | -24.9% | -18.0% |
+| | | circle as in Go | 2.56 s (-22.5%) | -22.7% | -17.2% |
+| cal-diy | 14 | left out everywhere | 3.28 → 3.03 s (-10.1%) | -9.9% | -7.4% |
+| | | circle as in Go | 2.99 s (-8.2%) | -8.3% | -5.4% |
 
-xstate-main, drizzle-orm, webpack, nuxt, storybook and typeorm with 4 checkers: within the noise of this machine.
+Only opencode-core loses, and it loses everything: 262 of its files are one circle, and most of the time is in the
+arguments of a few calls in them (`resolve(pre)` in `plugin/internal.ts` and `Service.of({ ... })` in about 40 files).
+It is slower than the base with many checkers because the results of other checkers are not taken there either; the base
+took them, and has false errors for it in `testdata/regressions/type-only-import-circles`. The other circles of the
+catalog are small (t3code-server 17 files, supabase-studio 4,495 that a router registers globally, cal-diy 1,175) or
+cheap.
+
+A finer rule could win that back: circles of top-level statements instead of files. An argument in a statement from
+which no path of names leads to the file being checked cannot ask for anything in it.
 
 The first look at a call and the check of its arguments are now two steps, which costs something and saves nothing with
 one checker. Instructions, `--fast --singleThreaded`: t3code-server +0.84%, typeorm +0.55%, supabase-studio +0.32%, nuxt
@@ -181,8 +179,11 @@ one checker. Instructions, `--fast --singleThreaded`: t3code-server +0.84%, type
   another type in 8 tests of the compiler suites.
 - The operands of comparisons and the conditions of `?:`: no gain.
 - `getQuickTypeOfExpression` for every expression in such an evaluation: no gain on top of this.
-- Evaluating in full in the file's own checker only: faster with one checker, but then the output depends on which checker
-  got which file.
+- Evaluating in full in the file that is being checked, but not in the other files of its circle: false errors at loops
+  when an argument in one of them comes back to the file.
+- Evaluating in full only for a file with a loop whose variables are assigned from each other. opencode-core has 3 such
+  functions among 213 with loops, so it would cost nothing. But then the circular types of a circle (TS7022, TS7023) are found
+  or not, depending on which of its files a checker takes first.
 
 ## Why not in default mode
 

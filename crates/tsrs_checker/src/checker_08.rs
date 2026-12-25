@@ -3234,17 +3234,13 @@ impl Checker {
             return self.report_circularity_error(symbol);
         }
         if symbol.flags().intersects(SymbolFlags::ModuleExports) {
-            let t = if symbol.name() == "exports" {
+            if symbol.name() == "exports" {
                 let module_symbol = symbol.value_declaration().unwrap().symbol().unwrap();
                 let resolved = self
                     .resolve_external_module_symbol(module_symbol, false /*dontResolveAlias*/);
-                self.get_type_of_symbol(resolved)
-            } else {
-                self.new_anonymous_type(Some(symbol), symbol.members(), &[], &[], &[])
-            };
-            // Like Go, this does not take the resolution off the stack.
-            self.abandoned_type_resolutions += 1;
-            return t;
+                return self.get_type_of_symbol(resolved);
+            }
+            return self.new_anonymous_type(Some(symbol), symbol.members(), &[], &[], &[]);
         }
         let result = match declaration.kind() {
             Kind::Parameter
