@@ -1,0 +1,13 @@
+first.ts(10,7): error TS2367: This comparison appears to be unintentional because the types '"busy" | "idle"' and '"done"' have no overlap.
+first.ts(13,14): error TS2322: Type '"busy" | "done"' is not assignable to type '"none"'.
+  Type '"busy"' is not assignable to type '"none"'.
+
+first.ts(13,14): error TS2322: Type '"busy" | "idle"' is not assignable to type '"none"'.
+  Type '"busy"' is not assignable to type '"none"'.
+
+second.ts(10,7): error TS2367: This comparison appears to be unintentional because the types '"busy" | "idle"' and '"done"' have no overlap.
+second.ts(13,14): error TS2322: Type '"busy" | "done"' is not assignable to type '"none"'.
+  Type '"busy"' is not assignable to type '"none"'.
+
+second.ts(13,14): error TS2322: Type '"busy" | "idle"' is not assignable to type '"none"'.
+  Type '"busy"' is not assignable to type '"none"'.

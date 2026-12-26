@@ -18,6 +18,8 @@ pub struct SharedFlow {
     /// the sub-walk it stands for.
     pub(crate) transient: u32,
     pub(crate) reference: u32,
+    /// `transient` as it was before the node counted as one that a reduce label can change.
+    pub(crate) unfinished: u32,
     pub(crate) height: u16,
     pub(crate) flags: u8,
 }

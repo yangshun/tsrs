@@ -73,6 +73,8 @@ pub struct LeftOut {
     replacement: Option<LeaveOut>,
     /// The files with something that it has found and Go would perhaps not find.
     in_doubt: Vec<P<SourceFile>>,
+    /// A file that a fresh checker has to check (`SourceFileLinks::must_be_first`), and what it has to check before.
+    checked_before: Option<(P<SourceFile>, Vec<P<SourceFile>>)>,
     /// The number of errors found for later files before the current file.
     cross_file_diagnostics: usize,
     /// Whether something may be left out, or the files may be checked in another order than in Go.
@@ -83,7 +85,7 @@ pub struct LeftOut {
 /// too large, the type that `await` gives for a union, or a module that the compiled code imports. (So are errors about
 /// types that are too deep or too complex. But they depend on more, and to replace a checker for one costs more than it is
 /// worth: docs/USAGE.md, "Side effects".)
-fn is_reported_where_first_asked(error: P<Diagnostic>) -> bool {
+pub fn is_reported_where_first_asked(error: P<Diagnostic>) -> bool {
     use tsrs_diagnostics as diagnostics;
     [
         &diagnostics::INSTANTIATIONS_OF_TYPE_0_APPEAR_INFINITELY_CIRCULAR,
@@ -224,6 +226,7 @@ impl LeftOut {
             in_place: Vec::new(),
             replacement: None,
             in_doubt: Vec::new(),
+            checked_before: None,
             cross_file_diagnostics: 0,
             is_canonical,
         }
@@ -410,7 +413,9 @@ impl Checker {
             && self.checking_file.is_some_and(|checking| self.is_checked_before(file, checking))
             && !subject.made_of.iter().any(|&symbol| self.is_unseen_by(file, symbol))
         {
-            self.source_file_links.get(file).must_be_first.set(true);
+            let links = self.source_file_links.get(file);
+            links.must_be_first.set(true);
+            links.first_asked_for.borrow_mut().insert(subject.declaration);
         }
     }
 
@@ -457,6 +462,16 @@ impl Checker {
                 || self.flow_loop_stack.iter().any(|l| l.serial > serial && l.key != key))
         {
             self.note_answers_from_loop(reference, serial);
+        }
+    }
+
+    /// The same if a walk that has read the type before, on another way to the loop, uses what it made from it again. Since
+    /// then it can have begun a loop for its own variable.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn note_unfinished_loop_again(&mut self, reference: P<Node>, serial: u32) {
+        if let Some(key) = self.flow_loop_stack.iter().find(|l| l.serial == serial).map(|l| l.key) {
+            self.note_unfinished_loop(reference, key, serial);
         }
     }
 
@@ -850,9 +865,11 @@ impl Checker {
         &self.left_out.in_doubt
     }
 
-    /// Makes this checker the replacement of `other`, which will not check another file.
-    pub fn take_over_from(&mut self, other: &mut Self) {
+    /// Makes this checker the replacement of `other`, which has finished `files` and will not check another one.
+    pub fn take_over_from(&mut self, other: &mut Self, files: impl Iterator<Item = P<SourceFile>>) {
+        self.take_finished_files_from(other, files);
         self.left_out.is_replaceable = std::mem::take(&mut other.left_out.is_replaceable);
+        self.left_out.checked_before = other.left_out.checked_before.take();
         if let Some(allowed) = other.left_out.replacement.take() {
             self.left_out.allowed = allowed;
             other.drop_cross_file_diagnostics_after(other.left_out.cross_file_diagnostics);
@@ -869,10 +886,35 @@ impl Checker {
             self.left_out.allowed = LeaveOut::Nothing;
         }
         self.left_out.cross_file_diagnostics = self.cross_file_diagnostic_count();
-        if self.source_file_links.get(file).must_be_first.get() {
+        let links = self.source_file_links.get(file);
+        if links.must_be_first.get() && self.left_out.is_replaceable {
+            let graph = self.program.statement_graph();
+            let asked_for = links.first_asked_for.borrow();
+            let before = graph.map(|g| g.get_files_asking_first(file, asked_for.iter().copied()));
+            self.left_out.checked_before = before.map(|before| (file, before));
             self.left_out.replace("a question from a file that is checked before", file);
         }
         !self.must_be_replaced()
+    }
+
+    /// Before the check of `file` by a checker that has taken it over: checks the files that tsgo checks before it and that
+    /// ask first for what the other checker was in doubt about, as far as they can refer to `file`. In a circle of
+    /// declarations it makes a difference where it is entered.
+    pub(crate) fn check_files_before(
+        &mut self,
+        ctx: &Context,
+        file: P<SourceFile>,
+        check_unused: bool,
+    ) {
+        let Some((_, before)) = self.left_out.checked_before.take_if(|(of, _)| *of == file) else {
+            return;
+        };
+        for &other in &before {
+            self.check_source_file(ctx, other, check_unused);
+        }
+        // For the next checker, if this one must be replaced too.
+        self.left_out.checked_before = Some((file, before));
+        self.ctx = Some(ctx.clone());
     }
 
     /// The signature of the call `node` if its type is known without a look at the arguments, and nothing in the import

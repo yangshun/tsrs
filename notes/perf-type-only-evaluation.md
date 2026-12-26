@@ -96,11 +96,29 @@ everything that the instance is made of (`Subject`). Nobody else can have asked 
 
 **Checkers do not take the files in program order.** With work stealing a checker can get a file after one that comes
 later in the program. If it has made an answer about the earlier file from something unfinished, or has found one of the
-errors named below in it, the file is marked, and a new checker takes it (`must_be_first`).
+errors named below in it, the file is marked, and a new checker takes it (`must_be_first`). In a circle of declarations it
+makes a difference where it is entered. So the new checker first checks those files of the import circle that tsgo checks
+before this one and that ask first for what the answer was about, according to the graph (`check_files_before`). Without
+that `testdata/shared-results-unfinished` had a TS7022 that tsgo only prints if it checks the two files of the circle with
+different checkers. No project of the catalog needs it.
 
 **Nobody takes such an answer from another checker.** Once a checker has made one, or has found a circle, it publishes
 nothing more for the others (`publish_nothing_more`, `notes/design-shared-results.md`). That is stricter than needed, as
 the answer is in doubt for few of them. But a result says nothing about what it was made from.
+
+**The errors in a file are those of one order.** A checker that takes a result from another one does not find the errors
+that belong to it. So an error that a checker finds in a file that comes later in the program is added to the errors of
+that file (`add_diagnostic_while_sharing`), and appears in every run, whoever takes the file. If the file's own checker
+finds other errors, since it asks in another order, the file must not get both. So:
+
+- an error is not added if there is one with the same code at the same place. The types in the message can differ;
+- a checker that publishes nothing more only adds the errors that the file's own checker can miss, as nothing in the file
+  asks for what they are about: a returned type, an instance of something generic, a limit. All others that one finds
+  itself, if they exist in its order;
+- a new checker knows which files the one before it has finished, and adds nothing to them.
+
+Before that, each of the three programs in `testdata/one-order-per-file` had errors that tsgo does not print together, in 19
+to 40 of 40 runs with 2 checkers. Two of them were wrong at 53c59aa too, in 13 and 17 of 40 runs with 4 checkers.
 
 A checker that has left something out in a circle and then gets one of its files evaluates first what leads to a loop in
 that file, in the order in which it was put off (`check_postponed`). What a file later in the program has asked for,
@@ -124,7 +142,9 @@ These are the places. Each calls one of the `note_` functions of `typeonly.rs`:
   whichever is asked for first. In `A extends B | C, B extends A, C extends B` that holds for `C` only if it is not `A`;
 - the type of a variable at a loop, if something else that is kept is made from it: the type of another variable there,
   a return type or type predicate, the type of `typeof x`, the parameters of a function expression, the signature of a
-  call in a condition, the types of the clauses of a switch;
+  call in a condition, the types of the clauses of a switch. A walk that comes to the same node of the control flow a
+  second time uses the type again that it has found there, and by then it can have begun a loop for its own variable
+  (`note_unfinished_loop_again`);
 - whether a switch covers all cases, while that is being found out. It counts if somebody can ask for the switch in
   another way than by the return type of the function that it is in;
 - the members of a type that are being resolved. Until that is done it has none, or for a class or interface only its

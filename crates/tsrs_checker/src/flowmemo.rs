@@ -582,17 +582,19 @@ impl Checker {
     /// source that is no longer active means the value outlived the loop analysis or resolution that produced it (Go
     /// reuses such values): everything active consumed a stale value.
     #[inline]
-    pub(crate) fn flow_memo_consume(&mut self, transient: u32, reference: u32) {
-        if transient != UNTAINTED {
-            self.flow_memo_consume_transient(transient);
+    pub(crate) fn flow_memo_consume(&mut self, f: P<FlowState>, shared: &SharedFlow) {
+        if shared.transient != UNTAINTED {
+            self.flow_memo_consume_transient(f, shared);
         }
-        if reference != UNTAINTED {
-            self.flow_memo.taint_reference(reference);
+        if shared.reference != UNTAINTED {
+            self.flow_memo.taint_reference(shared.reference);
         }
     }
 
     #[cold]
-    fn flow_memo_consume_transient(&mut self, source: u32) {
+    fn flow_memo_consume_transient(&mut self, f: P<FlowState>, shared: &SharedFlow) {
+        self.note_unfinished_loop_again(f.reference.get().unwrap(), shared.unfinished);
+        let source = shared.transient;
         let live = source != 0
             && (self.flow_loop_stack.iter().any(|info| info.serial == source)
                 || self.type_resolutions.iter().any(|r| r.serial == source));

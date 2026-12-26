@@ -127,6 +127,8 @@ pub struct Track {
     cross_file: Vec<P<Diagnostic>>,
     /// Files with a report we cannot forward. Publication resumes once all are collected.
     earlier_files: Vec<P<SourceFile>>,
+    /// The files that the checkers which this one replaces have finished (`Checker::take_over_from`).
+    finished_before: FxHashSet<P<SourceFile>>,
     /// Keeps this checker's program the store's while the checker lives; held for its drop.
     _guard: Option<Guard>,
 }
@@ -145,6 +147,7 @@ impl Track {
             spoiled: false,
             cross_file: Vec::new(),
             earlier_files: Vec::new(),
+            finished_before: FxHashSet::default(),
             _guard: guard,
         })
     }
@@ -283,6 +286,26 @@ pub const HALF_BUILT_TABLE: u16 = 256;
 /// large a union (TS2590) or too deep a flow analysis (TS2563): which computation reports it depends on what was cached.
 const LIMIT_ERRORS: [i32; 9] = [2321, 2563, 2589, 2590, 2799, 2800, 2859, 5114, 5115];
 const HISTORY_FLOW_LIMITS: u16 = 8 | 32;
+
+/// Whether the check of a file can miss `error` in it, because nothing in the file asks for what it is about: the type that
+/// a function returns, or an instance of something generic.
+fn can_be_missed_by_own_check(error: P<Diagnostic>) -> bool {
+    use tsrs_diagnostics as diagnostics;
+    let of_functions_and_instances = [
+        &diagnostics::AN_ASYNC_FUNCTION_OR_METHOD_IN_ES5_REQUIRES_THE_PROMISE_CONSTRUCTOR_MAKE_SURE_YOU_HAVE_A_DECLARATION_FOR_THE_PROMISE_CONSTRUCTOR_OR_INCLUDE_ES2015_IN_YOUR_LIB_OPTION,
+        &diagnostics::AN_ASYNC_FUNCTION_OR_METHOD_MUST_RETURN_A_PROMISE_MAKE_SURE_YOU_HAVE_A_DECLARATION_FOR_PROMISE_OR_INCLUDE_ES2015_IN_YOUR_LIB_OPTION,
+        &diagnostics::FUNCTION_EXPRESSION_WHICH_LACKS_RETURN_TYPE_ANNOTATION_IMPLICITLY_HAS_AN_0_RETURN_TYPE,
+        &diagnostics::FUNCTION_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS,
+        &diagnostics::OBJECT_LITERAL_S_PROPERTY_0_IMPLICITLY_HAS_AN_1_TYPE,
+        &diagnostics::RETURN_TYPE_ANNOTATION_CIRCULARLY_REFERENCES_ITSELF,
+        &diagnostics::TYPE_PARAMETER_0_HAS_A_CIRCULAR_CONSTRAINT,
+        &diagnostics::X_0_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS,
+        &diagnostics::X_0_WHICH_LACKS_RETURN_TYPE_ANNOTATION_IMPLICITLY_HAS_AN_1_RETURN_TYPE,
+    ];
+    of_functions_and_instances.iter().any(|message| message.code() == error.code())
+        || LIMIT_ERRORS.contains(&error.code())
+        || crate::typeonly::is_reported_where_first_asked(error)
+}
 
 static IMPORTED: AtomicU64 = AtomicU64::new(0);
 static FN_IMPORTED: AtomicU64 = AtomicU64::new(0);
@@ -701,6 +724,10 @@ impl Checker {
     /// importer skips both computations. Single-threaded Go collects each file just after checking
     /// it, so keep reports in *later* files. For earlier files we cannot tell whether Go would
     /// report them. Don't publish from this checker until those files have been collected.
+    ///
+    /// A checker that publishes nothing more hides nothing from the others. What it finds in another file can come from
+    /// another order of questions than what the file's own checker finds, and Go prints one or the other. So then keep
+    /// only the reports that the file's own checker can miss, for they must not depend on how the files are split.
     #[inline(never)]
     pub(crate) fn add_diagnostic_while_sharing(
         &mut self,
@@ -716,11 +743,13 @@ impl Checker {
         {
             let checking = self.checking_file.and_then(|f| self.program.diagnostics_slot(f));
             if checking.is_some_and(|(position, _)| position < target) {
-                // Don't re-open a file this same checker already finished in a reordered pass.
+                // Don't re-open a file this same checker, or one it replaces, already finished in a reordered pass.
                 if !self
                     .source_file_links
                     .try_get(file)
                     .is_some_and(|links| links.type_checked.get())
+                    && !self.shared_track.finished_before.contains(&file)
+                    && (!self.shared_track.spoiled || can_be_missed_by_own_check(added))
                 {
                     self.shared_track.cross_file.push(added);
                 }
@@ -762,6 +791,17 @@ impl Checker {
     /// Take the reports saved by `add_diagnostic_while_sharing` for later files in program order.
     pub fn take_cross_file_diagnostics(&mut self) -> Vec<P<Diagnostic>> {
         std::mem::take(&mut self.shared_track.cross_file)
+    }
+
+    /// Takes over from `other` which files are finished. `files` are those that it has checked itself.
+    pub(crate) fn take_finished_files_from(
+        &mut self,
+        other: &mut Self,
+        files: impl Iterator<Item = P<SourceFile>>,
+    ) {
+        let finished = std::mem::take(&mut other.shared_track.finished_before);
+        self.shared_track.finished_before = finished;
+        self.shared_track.finished_before.extend(files);
     }
 
     /// How many such reports there are.

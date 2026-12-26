@@ -1,0 +1,3 @@
+report.ts(4,15): error TS2345: Argument of type 'readonly ["string" | "text", State]' is not assignable to parameter of type 'number'.
+
+report.ts(4,15): error TS2345: Argument of type 'readonly [State, State]' is not assignable to parameter of type 'number'.

@@ -3198,16 +3198,18 @@ impl Program {
         {
             let mut other = pool.take_cross_file_diagnostics();
             if !other.is_empty() && !ctx.is_canceled() {
-                // Keep one report's related information, preferring the file's own checker. Merging
-                // different copies can attach notes no single checker reported.
+                // Keep one report of an error, preferring the file's own checker. Merging different
+                // copies can attach notes no single checker reported. A type in the message can be
+                // another one for each checker, depending on what they asked for first.
                 other.sort_by(|a, b| compare_diagnostics(*a, *b));
-                other.dedup_by(|a, b| equal_diagnostics_no_related_info(*a, *b));
+                let is_same_error =
+                    |a: P<Diagnostic>, b: P<Diagnostic>| a.code() == b.code() && a.pos() == b.pos();
                 let index: FxHashMap<_, _> =
                     files.iter().enumerate().map(|(i, &f)| (f, i)).collect();
                 for d in other {
                     if let Some(&i) = d.file().as_ref().and_then(|file| index.get(file))
                         && let (true, own) = &mut results[i]
-                        && !own.iter().any(|&o| equal_diagnostics_no_related_info(o, d))
+                        && !own.iter().any(|&o| is_same_error(o, d))
                     {
                         own.push(d);
                     }

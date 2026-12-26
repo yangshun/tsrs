@@ -1320,16 +1320,17 @@ impl CheckerPoolImpl {
             // One that was replaced in an earlier pass only does the files that it has checked.
             let steal = steal && checker_idx < state.checkers.len();
             // Checks the files that the checker has to check, some of them again if it must be replaced.
-            let check_own =
-                |guard: &mut SlotChecker, scope: &mut Option<CheckerScope>, own: &mut OwnFiles| {
-                    while let Some(&i) = own.files.get(own.checked).filter(|_| !ctx.is_canceled()) {
-                        if cb(guard, i, files[i]) {
-                            own.checked += 1;
-                        } else {
-                            self.replace_checker_in_doubt(state, guard, scope, own, &index_of);
-                        }
+            let check_own = |guard: &mut SlotChecker,
+                             scope: &mut Option<CheckerScope>,
+                             own: &mut OwnFiles| {
+                while let Some(&i) = own.files.get(own.checked).filter(|_| !ctx.is_canceled()) {
+                    if cb(guard, i, files[i]) {
+                        own.checked += 1;
+                    } else {
+                        self.replace_checker_in_doubt(state, guard, scope, own, files, &index_of);
                     }
-                };
+                }
+            };
             let (mut slot, mut last_victim) = (usize::MAX, usize::MAX);
             while let Some((i, from_other)) = queues_next(
                 &queues,
@@ -1349,7 +1350,7 @@ impl CheckerPoolImpl {
                     while !ctx.is_canceled() && !split.files[s].run_queued_piece(&mut guard, ctx, k)
                     {
                         self.replace_checker_in_doubt(
-                            state, &mut guard, &mut scope, &mut own, &index_of,
+                            state, &mut guard, &mut scope, &mut own, files, &index_of,
                         );
                         check_own(&mut guard, &mut scope, &mut own);
                     }
@@ -1422,7 +1423,8 @@ impl CheckerPoolImpl {
                     && region_sizes.iter().all(|s| s.load(std::sync::atomic::Ordering::Relaxed) <= guard.region_bytes())
                     && queues.iter().any(|q| q.remaining() > 0)
                 {
-                    self.replace_checker(state, &mut guard, &mut scope);
+                    let done = own.take_checked();
+                    self.replace_checker(state, &mut guard, &mut scope, files, &done);
                 }
             }
             guard.set_replaceable(false);
@@ -1480,6 +1482,15 @@ struct OwnFiles {
     checked: usize,
 }
 
+impl OwnFiles {
+    // Takes out those that it has checked.
+    fn take_checked(&mut self) -> Vec<usize> {
+        let rest = self.files.split_off(self.checked);
+        self.checked = 0;
+        std::mem::replace(&mut self.files, rest)
+    }
+}
+
 impl CheckerPoolImpl {
     // Replaces a checker that has perhaps found something that Go does not find (`Checker::must_be_replaced`). Later passes
     // ask it about the files that it has checked before. Those that can refer to what is in doubt the new one checks again.
@@ -1489,22 +1500,19 @@ impl CheckerPoolImpl {
         slot: &mut SlotChecker,
         scope: &mut Option<CheckerScope>,
         own: &mut OwnFiles,
+        files: &[P<SourceFile>],
         index_of: &[Option<usize>],
     ) {
-        if self.program.checker_recycling {
-            // No later pass runs a checker over them.
-            self.replace_checker(state, slot, scope);
-            return;
+        let mut done = own.take_checked();
+        if !self.program.checker_recycling {
+            let in_doubt = self.program.import_graph().get_files_leading_to(slot.files_in_doubt());
+            let again: Vec<usize> =
+                done.extract_if(.., |&mut i| index_of[i].is_none_or(|i| in_doubt[i])).collect();
+            own.files.splice(..0, again);
         }
-        let in_doubt = self.program.import_graph().get_files_leading_to(slot.files_in_doubt());
-        let rest = own.files.split_off(own.checked);
-        let (mut again, done): (Vec<usize>, Vec<usize>) = std::mem::take(&mut own.files)
-            .into_iter()
-            .partition(|&i| index_of[i].is_none_or(|i| in_doubt[i]));
-        again.extend(rest);
-        *own = OwnFiles { files: again, checked: 0 };
-        if done.is_empty() {
-            self.replace_checker(state, slot, scope);
+        // With recycling no later pass runs a checker over them.
+        if done.is_empty() || self.program.checker_recycling {
+            self.replace_checker(state, slot, scope, files, &done);
             return;
         }
         *scope = None;
@@ -1514,7 +1522,7 @@ impl CheckerPoolImpl {
             .then(|| tsrs_core::arena::Region::new_scratch(DIAGNOSTICS_REGION_CHUNK));
         let mut old =
             std::mem::replace(slot, SlotChecker::new_replacement(self.program, diagnostics));
-        slot.checker.take_over_from(&mut old.checker);
+        slot.checker.take_over_from(&mut old.checker, done.iter().map(|&i| files[i]));
         let number = {
             let mut replaced = state.replaced.lock().unwrap();
             replaced.push(Box::leak(Box::new(CheckerSlot(Mutex::new(old)))));
@@ -1528,15 +1536,18 @@ impl CheckerPoolImpl {
         crate::sharedgraph::enter_checker(slot);
     }
 
-    // `retire_checker` for the thread that has entered the checker (`scope`) and goes on with the replacement.
+    // `retire_checker` for the thread that has entered the checker (`scope`) and goes on with the replacement. `done` are
+    // the ones of `files` that the checker has finished.
     fn replace_checker(
         &self,
         state: &PoolState,
         slot: &mut SlotChecker,
         scope: &mut Option<CheckerScope>,
+        files: &[P<SourceFile>],
+        done: &[usize],
     ) {
         *scope = None;
-        self.retire_checker(state, slot);
+        self.retire_checker(state, slot, done.iter().map(|&i| files[i]));
         *scope = slot.enter();
         crate::sharedgraph::enter_checker(slot);
     }
@@ -1545,7 +1556,12 @@ impl CheckerPoolImpl {
     // its global diagnostics and counters (`RetiredCheckers`). Called between two files of the type-check pass: the
     // diagnostics of the files the old checker checked have been collected, and no later pass runs a checker over
     // them (the CLI's `--noEmit` check, as for leaf freeing) or the replacement checks them again.
-    fn retire_checker(&self, state: &PoolState, slot: &mut SlotChecker) {
+    fn retire_checker(
+        &self,
+        state: &PoolState,
+        slot: &mut SlotChecker,
+        done: impl Iterator<Item = P<SourceFile>>,
+    ) {
         let diagnostics = slot.diagnostics.take();
         let mut old =
             std::mem::replace(slot, SlotChecker::new_replacement(self.program, diagnostics));
@@ -1553,7 +1569,7 @@ impl CheckerPoolImpl {
             let _scope = old.enter();
             // Making the replacement left the thread's overlay (sharedgraph.rs): the old checker reads its own again.
             crate::sharedgraph::enter_checker(&old.checker);
-            slot.checker.take_over_from(&mut old.checker);
+            slot.checker.take_over_from(&mut old.checker, done);
             let globals = old.checker.get_global_diagnostics();
             let cross_file = old.checker.take_cross_file_diagnostics();
             let mut retired = state.retired.lock().unwrap();

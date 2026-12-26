@@ -75,19 +75,43 @@ fn shadow_mode_rebuilds_the_computed_types() {
     assert_reused(Some("shadow"), "shadow checks equal");
 }
 
-/// Runs `testdata/<case>` three times each with 2 and 4 checkers and compares the diagnostics with `expected.txt`.
-fn assert_expected_in_every_run(case: &str) {
+/// Runs `testdata/<case>` the given number of times each with 2 and 4 checkers and passes on what it prints, and
+/// `expected.txt`.
+fn for_every_run(case: &str, runs: usize, check: impl Fn(&str, &str)) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(case);
     let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
     for checkers in ["2", "4"] {
-        for _ in 0..3 {
+        for _ in 0..runs {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_tsrs"));
             cmd.current_dir(&dir).args(["-p", ".", "--pretty", "false", "--fast"]);
             cmd.args(["--checkers", checkers]).env_remove("TSRS_SHARED_RESULTS");
-            let output = String::from_utf8_lossy(&cmd.output().unwrap().stdout).into_owned();
-            assert_eq!(output.trim_end(), expected.trim_end(), "--checkers {checkers}");
+            check(&String::from_utf8_lossy(&cmd.output().unwrap().stdout), &expected);
         }
     }
+}
+
+fn assert_expected_in_every_run(case: &str) {
+    for_every_run(case, 3, |output, expected| assert_eq!(output.trim_end(), expected.trim_end()));
+}
+
+/// The errors in the files of `testdata/one-order-per-file/<case>` depend on which file is checked first, and that differs
+/// between runs. `expected.txt` has a paragraph for each text that tsgo prints for one of the files, in any order of them.
+fn assert_errors_of_one_order(case: &str) {
+    for_every_run(&format!("one-order-per-file/{case}"), 10, |output, expected| {
+        let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
+        for line in output.lines() {
+            let file = line.split('(').next().unwrap();
+            match files.last_mut() {
+                Some((last, lines)) if line.starts_with(' ') || *last == file => lines.push(line),
+                _ => files.push((file, vec![line])),
+            }
+        }
+        assert!(!files.is_empty(), "no errors");
+        for (_, lines) in files {
+            let errors = lines.join("\n");
+            assert!(expected.trim_end().split("\n\n").any(|known| known == errors), "{errors}");
+        }
+    });
 }
 
 /// A constant is a property name of the interface whose keys its type asks for. While Go completes the members of that
@@ -110,4 +134,26 @@ fn the_checker_of_a_file_infers_its_return_types_itself() {
 #[test]
 fn the_files_of_an_import_circle_are_evaluated_in_order() {
     assert_expected_in_every_run("regressions/type-only-import-circles");
+}
+
+/// The type of `saved` after a loop depends on what is asked for first there. The checker of report.ts reports the call that
+/// does not accept it, and so does another one that needs the type of `summary`, with another type in the message.
+#[test]
+fn an_error_with_another_type_is_not_reported_twice() {
+    assert_errors_of_one_order("loop-in-two-orders");
+}
+
+/// In the `finally` block the walk for `last` comes to the assignment in the `try` block, whose type is unfinished there,
+/// and uses it again when it has begun the loop for `last`. What it makes of it depends on the order, so another checker
+/// must not get it.
+#[test]
+fn what_a_loop_keeps_from_an_unfinished_type_is_not_shared() {
+    assert_errors_of_one_order("loop-asked-again");
+}
+
+/// tsgo finds the circle at another declaration if it checks another file first. What a checker finds in a file that
+/// another one checks is not added to what that one finds.
+#[test]
+fn a_circle_is_reported_as_one_checker_finds_it() {
+    assert_errors_of_one_order("circle-in-two-orders");
 }

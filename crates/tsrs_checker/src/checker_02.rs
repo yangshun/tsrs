@@ -142,6 +142,7 @@ impl Checker {
                 self.ctx = None;
                 return;
             }
+            self.check_files_before(ctx, source_file, check_unused);
             self.check_postponed(source_file);
             self.run_deferred_type_argument_checks(source_file);
             // Grammar checking

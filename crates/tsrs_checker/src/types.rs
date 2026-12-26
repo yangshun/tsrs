@@ -798,6 +798,8 @@ pub struct SourceFileLinks {
     /// tsrs-only: whether this checker has found something in the file that may depend on what it has left out, so that
     /// a fresh one has to check it (typeonly.rs).
     pub(crate) must_be_first: Cell<bool>,
+    /// tsrs-only: the declarations in the file that this was about.
+    pub(crate) first_asked_for: RefCell<OrderedSet<P<Node>>>,
     pub(crate) identifier_check_nodes: RefCell<Vec<P<Node>>>,
     pub(crate) local_jsx_namespace: Cell<&'static str>,
     pub(crate) local_jsx_fragment_namespace: Cell<&'static str>,

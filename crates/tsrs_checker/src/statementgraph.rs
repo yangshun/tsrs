@@ -238,6 +238,40 @@ impl StatementGraph {
         self.get_node(file, node).is_none_or(|n| self.leads_to_loop(n, other))
     }
 
+    /// The files that come before `file` in the program and import each other with it, and that are the first ones to ask
+    /// for one of `declarations` in `file` if they are checked in order.
+    pub(crate) fn get_files_asking_first(
+        &self,
+        file: P<SourceFile>,
+        declarations: impl Iterator<Item = P<Node>>,
+    ) -> Vec<P<SourceFile>> {
+        let Some(&GraphFile { circle, position, .. }) = self.files.get(&file) else {
+            return Vec::new();
+        };
+        let mut wanted: Vec<u32> = declarations.filter_map(|d| self.get_node(file, d)).collect();
+        let mut before: Vec<_> = (self.files.iter())
+            .filter(|(_, f)| f.circle == circle && f.position < position && !f.is_one_node)
+            .collect();
+        before.sort_unstable_by_key(|(_, f)| f.position);
+        let mut reached = Reached::default();
+        let mut asking = Vec::new();
+        for (&other, &GraphFile { first, .. }) in before {
+            if wanted.is_empty() {
+                break;
+            }
+            for n in first..first + other.statements.nodes().len() as u32 {
+                reached.add(n);
+                reached.add(self.initializers + n);
+            }
+            let count = wanted.len();
+            wanted.retain(|&n| !reached.has(self, n));
+            if wanted.len() < count {
+                asking.push(other);
+            }
+        }
+        asking
+    }
+
     /// Whether what the statement of `node`, a part of `file`, refers to can lead back to it.
     pub(crate) fn is_circular(&self, file: P<SourceFile>, node: P<Node>) -> bool {
         self.get_node(file, node).is_some_and(|n| self.on_cycle[n as usize])

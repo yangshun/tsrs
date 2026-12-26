@@ -403,7 +403,7 @@ impl Checker {
                         f.depth.set(entry_depth);
                         if let Some(frame) = frame {
                             // A later walk of this frame may compute the node instead: it consumes what that took.
-                            self.flow_memo_consume(shared.transient, shared.reference);
+                            self.flow_memo_consume(f, &shared);
                             self.flow_memo.add_flags(shared.flags);
                             let taint = self.flow_frame_end_with(frame, shared.height);
                             if let Some(memo) = memo {
@@ -447,6 +447,7 @@ impl Checker {
                     flow_type: t,
                     transient: UNTAINTED,
                     reference: UNTAINTED,
+                    unfinished: UNTAINTED,
                     height: 0,
                     flags: 0,
                 });
@@ -468,6 +469,7 @@ impl Checker {
         }
         let (mut taint, height) = self.flow_frame_end(frame);
         if let Some(shared_flow) = shared_flow {
+            let unfinished = taint.transient;
             if f.reduce_depth.get() != 0 {
                 // The type holds only under the reduce labels above, but the rest of the walk reuses it without them.
                 taint.transient = 0;
@@ -481,6 +483,7 @@ impl Checker {
                 flow_type: t,
                 transient: taint.transient,
                 reference: taint.reference,
+                unfinished,
                 height,
                 flags: taint.flags,
             });
