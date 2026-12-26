@@ -1,0 +1,3 @@
+alias-uses.ts(6,14): error TS2322: Type '1' is not assignable to type '2'.
+conditional-uses.ts(6,14): error TS2322: Type '1' is not assignable to type '2'.
+default-uses.ts(6,14): error TS2322: Type '1' is not assignable to type '2'.

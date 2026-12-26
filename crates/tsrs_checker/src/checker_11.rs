@@ -1,3 +1,4 @@
+use crate::typeonly::Generic;
 use crate::*;
 
 /// tsrs-only (`--fast`): key for `Checker::resolving_alias_memo`.
@@ -65,12 +66,14 @@ impl Checker {
         cached: usize,
         read: &[ReadPropertyTypes],
     ) -> Option<P<Symbol>> {
-        let prop = self.create_union_or_intersection_property(
-            t,
-            name,
-            skip_object_function_property_augment,
-            read,
-        )?;
+        let prop = self.for_answer_from_members(|c| {
+            c.create_union_or_intersection_property(
+                t,
+                name,
+                skip_object_function_property_augment,
+                read,
+            )
+        })?;
         let cache = t
             .as_union_or_intersection_type()
             .property_cache_for_write(skip_object_function_property_augment);
@@ -1017,7 +1020,8 @@ impl Checker {
     fn get_apparent_type_of_mapped_type(&mut self, t: P<Type>) -> P<Type> {
         let m = t.as_mapped_type();
         if m.resolved_apparent_type.get().is_none() {
-            let resolved = self.get_resolved_apparent_type_of_mapped_type(t);
+            let resolved =
+                self.for_answer_from_members(|c| c.get_resolved_apparent_type_of_mapped_type(t));
             self.replace_cached_type(&m.resolved_apparent_type, resolved);
         }
         m.resolved_apparent_type.get().unwrap()
@@ -1126,6 +1130,7 @@ impl Checker {
             }
             if t.object_flags().intersects(ObjectFlags::IsNeverIntersectionInProgress) {
                 self.flow_memo.taint(0);
+                self.note_read_while_tested(t);
             }
             return t;
         }
@@ -1184,9 +1189,12 @@ impl Checker {
                 | ObjectFlags::IsNeverIntersectionComputed
                 | ObjectFlags::IsNeverIntersectionInProgress,
         );
+        let serial = self.begin_unfinished();
+        self.tested_intersections.push((t, serial));
         self.early_marked += 1;
         let mapping_of_same_object_type = self.is_mapping_of_same_object_type(t.types());
         self.early_marked -= 1;
+        self.tested_intersections.pop();
         t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::IsNeverIntersectionInProgress);
         mapping_of_same_object_type
     }
@@ -1198,11 +1206,17 @@ impl Checker {
         mapping_of_same_object_type: bool,
     ) {
         t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsNeverIntersectionInProgress);
+        let serial = self.begin_unfinished();
+        self.tested_intersections.push((t, serial));
         self.early_marked += 1;
         if !mapping_of_same_object_type && self.some_property_reduces_to_never(t) {
             t.object_flags.set(t.object_flags_lazy() | ObjectFlags::IsNeverIntersection);
         }
         self.early_marked -= 1;
+        self.tested_intersections.pop();
+        if !self.read_while_tested.is_empty() {
+            self.note_tested(t);
+        }
         t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::IsNeverIntersectionInProgress);
     }
 
@@ -1857,7 +1871,8 @@ impl Checker {
                         None
                     });
                     if let Some(default_declaration) = default_declaration {
-                        default_type = self.get_type_from_type_node(default_declaration);
+                        default_type = self
+                            .for_kept_answer(|c| c.get_type_from_type_node(default_declaration));
                     }
                 }
                 if d.resolved_default_type.get() == Some(self.resolving_default_type) {
@@ -1868,6 +1883,8 @@ impl Checker {
         } else if d.resolved_default_type.get() == Some(self.resolving_default_type) {
             // If we are called recursively for this type parameter, mark the default as circular.
             d.resolved_default_type.set(Some(self.circular_constraint_type));
+            let node = t.symbol().and_then(|symbol| symbol.declarations().first().copied());
+            self.note_unfinished_since(node, 0, "a type parameter's default");
         }
         d.resolved_default_type.get().unwrap()
     }
@@ -2951,7 +2968,9 @@ impl Checker {
                     new_alias,
                 )
             } else if target.object_flags().intersects(ObjectFlags::Mapped) {
-                self.instantiate_mapped_type(target, type_parameters, new_mapper, new_alias)
+                self.for_answer_from_members(|c| {
+                    c.instantiate_mapped_type(target, type_parameters, new_mapper, new_alias)
+                })
             } else {
                 self.instantiate_anonymous_type(target, new_mapper, new_alias)
             };
@@ -3211,7 +3230,8 @@ impl Checker {
                 // Distributive conditional types are distributed over union types. For example, when the
                 // distributive conditional type T extends U ? X : Y is instantiated with A | B for T, the
                 // result is (A extends U ? X : Y) | (B extends U ? X : Y).
-                let r = match distribution_type {
+                let generic = Generic::Conditional(root);
+                let r = self.for_instance(generic, key, new_mapper, |c| match distribution_type {
                     Some(distribution_type)
                         if check_type != distribution_type
                             && distribution_type
@@ -3226,10 +3246,10 @@ impl Checker {
                                     0
                                 });
                         }
-                        let never_type = self.never_type;
+                        let never_type = c.never_type;
                         if distribution_type.flags().intersects(TypeFlags::Union)
                             && distribution_type.types().len() >= 8
-                            && let Some(fast_result) = self.try_distribute_conditional_by_ref_arg(
+                            && let Some(fast_result) = c.try_distribute_conditional_by_ref_arg(
                                 root,
                                 check_type,
                                 distribution_type,
@@ -3241,7 +3261,7 @@ impl Checker {
                         {
                             fast_result
                         } else {
-                            self.map_type_with_alias(
+                            c.map_type_with_alias(
                                 distribution_type,
                                 |c, t| {
                                     let m = prepend_type_mapping(check_type, t, Some(new_mapper));
@@ -3258,8 +3278,8 @@ impl Checker {
                             )
                         }
                     }
-                    _ => self.get_conditional_type(root, Some(new_mapper), for_constraint, alias),
-                };
+                    _ => c.get_conditional_type(root, Some(new_mapper), for_constraint, alias),
+                });
                 if let Some(t) = self.census_end(census_span) {
                     let census = self.census.as_mut().unwrap();
                     let n = census_fan_out.unwrap_or(0);
@@ -3742,12 +3762,7 @@ impl Checker {
         if d.declaration.get().unwrap().as_mapped_type_node().name_type.is_none() {
             if self.is_array_type(s)
                 || s.flags().intersects(TypeFlags::Any)
-                    && self
-                        .find_resolution_cycle_start_index(
-                            type_variable.into(),
-                            TypeSystemPropertyName::ResolvedBaseConstraint,
-                        )
-                        .is_none()
+                    && !self.is_base_constraint_being_resolved(type_variable)
                     && self.has_array_or_type_type_constraint(type_variable)
             {
                 return self.instantiate_mapped_array_type(
@@ -4001,8 +4016,10 @@ impl Checker {
         let m = t.as_mapped_type();
         let name_type_node = m.declaration.get().unwrap().as_mapped_type_node().name_type?;
         if m.name_type.get().is_none() {
-            let name_type = self.get_type_from_type_node(name_type_node);
-            let instantiated = self.instantiate_type(name_type, m.mapper.get());
+            let instantiated = self.for_answer_from_members(|c| {
+                let name_type = c.get_type_from_type_node(name_type_node);
+                c.instantiate_type(name_type, m.mapper.get())
+            });
             self.replace_cached_type(&m.name_type, instantiated);
         }
         m.name_type.get()
@@ -4013,13 +4030,16 @@ impl Checker {
         let m = t.as_mapped_type();
         if m.template_type.get().is_none() {
             if let Some(type_node) = m.declaration.get().unwrap().as_mapped_type_node().type_ {
-                let declared = self.get_type_from_type_node(type_node);
-                let with_optionality = self.add_optionality_ex(
-                    declared,
-                    true, /*isProperty*/
-                    get_mapped_type_modifiers(t).intersects(MappedTypeModifiers::IncludeOptional),
-                );
-                let template_type = self.instantiate_type(with_optionality, m.mapper.get());
+                let modifiers = get_mapped_type_modifiers(t);
+                let template_type = self.for_answer_from_members(|c| {
+                    let declared = c.get_type_from_type_node(type_node);
+                    let with_optionality = c.add_optionality_ex(
+                        declared,
+                        true, /*isProperty*/
+                        modifiers.intersects(MappedTypeModifiers::IncludeOptional),
+                    );
+                    c.instantiate_type(with_optionality, m.mapper.get())
+                });
                 self.replace_cached_type(&m.template_type, template_type);
             } else {
                 m.template_type.set(Some(self.error_type));

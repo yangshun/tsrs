@@ -1,0 +1,19 @@
+flow.ts(9,14): error TS7022: 'narrowed' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+flow.ts(13,31): error TS7022: 'x' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+shapes.ts(2,26): error TS2502: 'd' is referenced directly or indirectly in its own type annotation.
+starred.ts(2,14): error TS7022: 'hidden' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(12,14): error TS7022: 'star' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(14,45): error TS7022: 'list' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(14,53): error TS2448: Block-scoped variable 'nested' used before its declaration.
+values.ts(15,39): error TS7022: 'nested' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(18,7): error TS7022: 'shape' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(19,25): error TS2313: Type parameter 'T' has a circular constraint.
+values.ts(20,14): error TS7022: 'param' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(20,35): error TS2345: Argument of type 'null' is not assignable to parameter of type '{ d: { v: number; }; }'.
+values.ts(23,14): error TS7022: 'assigned' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(30,14): error TS7022: 'shadowed' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(33,3): error TS7022: 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(33,16): error TS2502: 'x' is referenced directly or indirectly in its own type annotation.
+values.ts(34,3): error TS7022: 'b' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+values.ts(38,25): error TS2502: 'merged' is referenced directly or indirectly in its own type annotation.
+values.ts(40,14): error TS7022: 'merged' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.

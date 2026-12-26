@@ -1,0 +1,5 @@
+uses.ts(4,37): error TS2416: Property 'method' in type 'Derived' is not assignable to the same property in base type 'Base'.
+  Type '() => () => { y: boolean; }' is not assignable to type '() => number'.
+    Type '() => { y: boolean; }' is not assignable to type 'number'.
+values.ts(2,28): error TS2304: Cannot find name 'missing'.
+values.ts(4,27): error TS2365: Operator '>' cannot be applied to types 'string' and '() => { p: any; }'.

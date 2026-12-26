@@ -2016,7 +2016,8 @@ impl Checker {
         }
         let any_type = self.any_type;
         self.push_contextual_type(node, Some(any_type), false /*isCache*/);
-        let t = self.check_expression_ex(node, CheckMode::SkipContextSensitive);
+        let t =
+            self.for_kept_answer(|c| c.check_expression_ex(node, CheckMode::SkipContextSensitive));
         let previous = self.context_free_types.insert(node, t);
         self.note_replaced(previous, t);
         self.pop_contextual_type();
@@ -3379,6 +3380,7 @@ impl Checker {
                 if cached == self.any_signature && self.flow_memo.untyped_iife_parameters != 0 {
                     // `any_signature` is a temporary placeholder while typing an IIFE's parameters (flow memo).
                     self.flow_memo.taint(0);
+                    self.note_unfinished_since(Some(node), 0, "a call of a function expression");
                 }
                 return cached;
             }
@@ -3400,13 +3402,13 @@ impl Checker {
             self.resolution_start = self.type_resolutions.len();
         }
         links.resolved_signature.set(Some(self.resolving_signature));
-        let track = self.shared_results != crate::sharedresults::SharedResultsMode::Off;
-        if track {
-            self.shared_results_call_enter(node);
+        let is_recorded = self.left_out.is_canonical(); // typeonly.rs, sharedresults.rs
+        if is_recorded {
+            self.enter_resolving_call(node);
         }
         let mut result = self.resolve_signature(node, candidates_out_array, check_mode);
-        if track {
-            self.shared_results_call_exit();
+        if is_recorded {
+            self.exit_resolving_call();
         }
         self.resolution_start = save_resolution_start;
         // When CheckMode.SkipGenericFunctions is set we use resolvingSignature to indicate that call

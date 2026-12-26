@@ -1,0 +1,3 @@
+deep-uses.ts(4,14): error TS2322: Type 'string' is not assignable to type 'number'.
+guard-uses.ts(4,14): error TS2322: Type 'string | number | true' is not assignable to type 'string | true'.
+  Type 'number' is not assignable to type 'string | true'.

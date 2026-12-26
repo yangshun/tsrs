@@ -231,13 +231,20 @@ impl SplitFile {
         self.finished.notify_all();
     }
 
-    // A piece's queue item: runs the piece unless the owner already took it.
-    pub(crate) fn run_queued_piece(&self, checker: &mut Checker, ctx: &Context, k: usize) {
+    // A piece's queue item: runs the piece unless the owner already took it. Returns false if a replacement of the checker
+    // has to run it (`Checker::must_be_replaced`).
+    pub(crate) fn run_queued_piece(&self, checker: &mut Checker, ctx: &Context, k: usize) -> bool {
         if self.claim(k) {
             let (diagnostics, suggestions) =
                 checker.check_source_file_piece(ctx, self.file, self.pieces[k].clone());
+            if checker.must_be_replaced() && !ctx.is_canceled() {
+                // As in `claim`: nothing of this attempt is kept, so there is nothing to order.
+                self.states[k].store(NOT_STARTED, Ordering::Relaxed);
+                return false;
+            }
             self.finish(PieceResult { piece: k, by_other: true, diagnostics, suggestions });
         }
+        true
     }
 
     // The owner's step before the normal per-file callback: its own piece, the pieces nobody started, then (after the

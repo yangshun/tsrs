@@ -1,0 +1,4 @@
+default.ts(4,22): error TS2873: This kind of expression is always falsy.
+default.ts(5,26): error TS2716: Type parameter 'T' has a circular default.
+enum.ts(3,29): error TS2450: Enum 'E' used before its declaration.
+enum.ts(4,23): error TS2450: Enum 'E' used before its declaration.

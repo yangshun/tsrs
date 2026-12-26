@@ -1665,6 +1665,7 @@ impl Checker {
     fn is_empty_anonymous_object_type_worker(&mut self, t: P<Type>) -> bool {
         if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
             if self.is_empty_resolved_type(t) {
+                self.note_members_in_progress(t);
                 return true;
             }
         } else {
@@ -1672,12 +1673,24 @@ impl Checker {
             // narrowing that depends on the unresolved member state.
             self.flow_memo.taint(0);
             self.shared_track.events |= 4; // sharedresults.rs
+            if let Some(target) = t.as_object_type().target.get()
+                && target.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+                && self.is_empty_resolved_type(target)
+            {
+                self.note_unresolved_empty_type(t);
+            }
         }
         let Some(symbol) = t.symbol() else {
             return false;
         };
         if symbol.flags().intersects(SymbolFlags::TypeLiteral) {
             return self.get_members_of_symbol(symbol).map_or(0, |m| m.len()) == 0;
+        }
+        if symbol.flags().intersects(SymbolFlags::ValueModule)
+            && !symbol.flags().intersects(SymbolFlags::Function | SymbolFlags::Class)
+            && !t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+        {
+            self.note_unresolved_namespace(symbol);
         }
         false
     }
@@ -2300,7 +2313,7 @@ impl Checker {
         {
             origin = Some(self.new_index_type(t, IndexFlags::None));
         }
-        let props = self.get_layout_properties_of_type(t);
+        let props = self.for_kept_answer(|c| c.get_layout_properties_of_type(t));
         let index_infos = self.get_index_infos_of_type(t);
         let mut types: Vec<P<Type>> = Vec::with_capacity(props.len() + index_infos.len());
         types.extend(
@@ -2416,7 +2429,7 @@ impl Checker {
                 return links.resolved_type.get().unwrap();
             }
             self.flow_memo.open_names_and_patterns += 1;
-            let t = self.check_expression(node.expression().unwrap());
+            let t = self.for_kept_answer(|c| c.check_expression(node.expression().unwrap()));
             self.flow_memo.open_names_and_patterns -= 1;
             let t = self.get_regular_type_of_literal_type(t);
             links.resolved_type.set(Some(t));
@@ -2438,6 +2451,7 @@ impl Checker {
         if t == self.circular_constraint_type {
             // Placeholder while the computed property name is still being resolved (flow memo).
             self.flow_memo.taint(0);
+            self.note_unfinished_since(Some(node), 0, "a computed name");
         }
         t
     }
@@ -2508,6 +2522,10 @@ impl Checker {
 
     #[inline]
     pub(crate) fn end_members_resolving(&mut self) {
+        self.members_in_progress.pop();
+        if let Some((_, bits)) = self.members_in_progress_since.pop() {
+            self.members_in_progress_bits = bits;
+        }
         self.members_resolving -= 1;
         self.members_resolving_gen = self.members_resolving_gen.wrapping_add(1);
         if !self.resolving_alias_memo.is_empty() {
@@ -4095,6 +4113,9 @@ impl Checker {
             return t;
         }
         if let Some(resolved) = self.resolved_base_constraint_of(t) {
+            if resolved == self.circular_constraint_type {
+                self.note_circular_constraint();
+            }
             return resolved;
         }
         if !self.push_type_resolution(
@@ -4120,6 +4141,9 @@ impl Checker {
                 simplified,
                 BaseConstraintStack { len: stack.len + 1, top: Some(&frame) },
             );
+        } else if stack.len >= 50 {
+            // The limit of 10 levels is met too often to count it (notes/perf-type-only-evaluation.md).
+            self.note_kept_at_limit(t);
         }
         if !self.pop_type_resolution() {
             if t.flags().intersects(TypeFlags::TypeParameter) {
@@ -4639,6 +4663,7 @@ impl Checker {
         debug_assert!(self.strict_null_checks && t.flags().intersects(TypeFlags::Union));
         if t.object_flags_lazy().intersects(ObjectFlags::IsUnknownLikeUnionInProgress) {
             self.flow_memo.taint(0);
+            self.note_unfinished_since(None, 0, "an unknown-like union");
             return t.object_flags_lazy().intersects(ObjectFlags::IsUnknownLikeUnion);
         }
         t.object_flags.set(

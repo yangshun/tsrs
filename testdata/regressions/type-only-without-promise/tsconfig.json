@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "es2017",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "lib": ["es5"]
+  },
+  "files": ["lib.ts", "publisher.ts"]
+}

@@ -1,0 +1,1 @@
+total.ts(4,29): error TS2615: Type of property 'a' circularly references itself in mapped type 'Get<M>'.

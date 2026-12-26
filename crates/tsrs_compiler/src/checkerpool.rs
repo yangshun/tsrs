@@ -301,6 +301,8 @@ pub struct CheckerScope {
     _scope: tsrs_core::arena::ScratchScope,
 }
 
+const DIAGNOSTICS_REGION_CHUNK: usize = 64 << 10;
+
 impl SlotChecker {
     fn new(program: &'static Program, in_region: bool) -> SlotChecker {
         if !in_region {
@@ -310,7 +312,7 @@ impl SlotChecker {
         tsrs_core::memsplit::register_region("checker", &region);
         let diagnostics = program
             .checker_diagnostic_regions
-            .then(|| tsrs_core::arena::Region::new_scratch(64 << 10));
+            .then(|| tsrs_core::arena::Region::new_scratch(DIAGNOSTICS_REGION_CHUNK));
         let checker = {
             let _scope = region.enter_scratch();
             // Merging the globals reports duplicate declarations.
@@ -485,6 +487,10 @@ impl Drop for PoolState {
         unsafe {
             drop(Box::from_raw(std::ptr::from_ref::<[CheckerSlot]>(self.checkers).cast_mut()));
         };
+        for slot in self.replaced.get_mut().unwrap().drain(..) {
+            // SAFETY: it came from `Box::leak` in `replace_checker_in_doubt`; otherwise as above.
+            unsafe { drop(Box::from_raw(std::ptr::from_ref::<CheckerSlot>(slot).cast_mut())) };
+        }
     }
 }
 
@@ -493,6 +499,9 @@ pub struct PoolState {
     shared_graph: bool,
     // Leaked like the program that owns the pool, so a handle can hold a checker's lock without borrowing the pool.
     checkers: &'static [CheckerSlot],
+    // Checkers that had to be replaced, and that later passes ask about the files that they have checked
+    // (`replace_checker_in_doubt`). They are numbered after `checkers`.
+    replaced: Mutex<Vec<&'static CheckerSlot>>,
     // Program file index of each file.
     file_indices: FxHashMap<P<SourceFile>, usize>,
     // The checker that runs each program file: the static assignment until stealing moves a file to the checker that
@@ -910,7 +919,7 @@ impl CheckerPoolImpl {
         let state = self.create_checkers();
         let i = *state.file_indices.get(&file).expect("a file of the program");
         state.touch(i);
-        CheckerHandle::locked(state.checkers[state.owner_at(i)].0.lock().unwrap())
+        CheckerHandle::locked(state.slot(state.owner_at(i)).0.lock().unwrap())
     }
 
     // checkerpool.go:362
@@ -1018,6 +1027,7 @@ impl CheckerPoolImpl {
             PoolState {
                 shared_graph: shared,
                 checkers,
+                replaced: Mutex::default(),
                 file_indices,
                 owners,
                 touched,
@@ -1043,19 +1053,19 @@ impl CheckerPoolImpl {
     pub(crate) fn for_each_checker_parallel(&self, cb: impl Fn(usize, &mut Checker) + Sync) {
         let state = self.create_checkers();
         let run = |idx: usize| {
-            let mut guard = state.checkers[idx].0.lock().unwrap();
+            let mut guard = state.slot(idx).0.lock().unwrap();
             let _scope = guard.enter();
             crate::sharedgraph::enter_checker(&guard);
             cb(idx, &mut guard);
         };
-        run_work_group(self.single_threaded, state.checkers.len(), run);
+        run_work_group(self.single_threaded, state.slot_count(), run);
     }
 
     // checkerpool.go:464
     pub(crate) fn get_global_diagnostics(&self) -> Vec<P<Diagnostic>> {
         let state = self.create_checkers();
         let global_diagnostics: Vec<Mutex<Vec<P<Diagnostic>>>> =
-            std::iter::repeat_with(|| Mutex::new(Vec::new())).take(state.checkers.len()).collect();
+            std::iter::repeat_with(|| Mutex::new(Vec::new())).take(state.slot_count()).collect();
         self.for_each_checker_parallel(|idx, checker| {
             *global_diagnostics[idx].lock().unwrap() = checker.get_global_diagnostics();
         });
@@ -1071,7 +1081,7 @@ impl CheckerPoolImpl {
             return Vec::new();
         };
         let mut all = std::mem::take(&mut state.retired.lock().unwrap().cross_file_diagnostics);
-        for slot in state.checkers {
+        for slot in (0..state.slot_count()).map(|i| state.slot(i)) {
             all.extend(slot.0.lock().unwrap().take_cross_file_diagnostics());
         }
         all
@@ -1108,31 +1118,24 @@ impl CheckerPoolImpl {
         single_threaded: bool,
         cb: impl Fn(&mut Checker, usize, P<SourceFile>) + Sync,
     ) {
-        self.for_each_checker_group_do_ex(ctx, files, single_threaded, false, None, cb);
+        let cb = |c: &mut Checker, index: usize, file: P<SourceFile>| {
+            cb(c, index, file);
+            true
+        };
+        self.for_each_checker_group_do_ex(ctx, files, single_threaded, Pass::Later, cb);
     }
 
-    // `allow_steal`: the pass may move files between checkers (stealing_enabled). Only the type-check pass does: later
-    // passes over a file (declaration diagnostics, emit) must run on the checker that checked it, and the incremental
-    // pass records which checker found a global diagnostic first. `split_ctx`: with stealing, heavy declaration files
-    // may be checked in pieces on several checkers before `cb` runs for them (splitcheck.rs); only the type-check pass,
-    // whose `cb` collects the file's diagnostics from its checker, passes it.
+    // `cb` returns whether the file is done: if not, it runs again with a replacement of the checker, which only a type-check
+    // pass can make (`Pass`).
     pub(crate) fn for_each_checker_group_do_ex(
         &self,
         ctx: &Context,
         files: &[P<SourceFile>],
         single_threaded: bool,
-        allow_steal: bool,
-        split_ctx: Option<&Context>,
-        cb: impl Fn(&mut Checker, usize, P<SourceFile>) + Sync,
+        pass: Pass,
+        cb: impl Fn(&mut Checker, usize, P<SourceFile>) -> bool + Sync,
     ) {
-        self.for_each_checker_group_do_inner(
-            ctx,
-            files,
-            single_threaded,
-            allow_steal,
-            split_ctx,
-            &cb,
-        );
+        self.for_each_checker_group_do_inner(ctx, files, single_threaded, pass, &cb);
     }
 
     // Share the scheduling body across callbacks; dispatch happens once per file, outside the checker walk.
@@ -1141,10 +1144,10 @@ impl CheckerPoolImpl {
         ctx: &Context,
         files: &[P<SourceFile>],
         single_threaded: bool,
-        allow_steal: bool,
-        split_ctx: Option<&Context>,
-        cb: &(dyn Fn(&mut Checker, usize, P<SourceFile>) + Sync),
+        pass: Pass,
+        cb: &(dyn Fn(&mut Checker, usize, P<SourceFile>) -> bool + Sync),
     ) {
+        let allow_steal = pass == Pass::CheckAnywhere;
         if ctx.is_canceled() {
             return;
         }
@@ -1153,7 +1156,7 @@ impl CheckerPoolImpl {
             return;
         }
         let state = self.create_checkers();
-        let n = state.checkers.len();
+        let n = state.slot_count();
         let file_times = file_times_path().is_some();
         let cost_cache = checker_cost_cache_path().is_some() && n > 1;
         // Each checker's positions in `files`, in the order of `files` (visit_order).
@@ -1181,8 +1184,9 @@ impl CheckerPoolImpl {
             && self.associations.is_none()
             && self.program.work_stealing;
         // Like the module affinity (affinity.rs `applies`; steal_sticky).
-        let sticky = steal && crate::affinity::applies(n, files.len()) && steal_sticky();
-        let max_thieves = max_thieves_per_queue(n);
+        let sticky =
+            steal && crate::affinity::applies(state.checkers.len(), files.len()) && steal_sticky();
+        let max_thieves = max_thieves_per_queue(state.checkers.len());
         let file_weight = |i: u32| {
             index_of[i as usize]
                 .map_or(1, |fi| state.weights.get(fi).copied().unwrap_or(1).max(0) as u64)
@@ -1195,11 +1199,10 @@ impl CheckerPoolImpl {
             })
         };
         // Positions from `files.len()` on are the queued pieces of split files (`piece_items`).
-        let split = match split_ctx {
-            Some(_) if steal && splitcheck::split_config().enabled => {
-                plan_splits(self.program, files, &mut positions, &active, file_weight, touched)
-            }
-            _ => SplitPlan::default(),
+        let split = if steal && splitcheck::split_config().enabled {
+            plan_splits(self.program, files, &mut positions, &active, file_weight, touched)
+        } else {
+            SplitPlan::default()
         };
         let weight = |i: u32| match split.item_weight(files.len(), i) {
             Some(w) => w,
@@ -1302,7 +1305,9 @@ impl CheckerPoolImpl {
             .then(|| std::sync::Barrier::new(if single { 1 } else { active.len() }));
         let run = |checker_idx: usize| {
             let mut file_cpu: Vec<(P<SourceFile>, f64)> = Vec::new();
-            let mut guard = state.checkers[checker_idx].0.lock().unwrap();
+            let mut own = OwnFiles::default();
+            let mut guard = state.slot(checker_idx).0.lock().unwrap();
+            guard.set_replaceable(pass != Pass::Later);
             // Without `--maxMemory` the checker becomes a fork of the seed now, waiting for it; with it, at its first
             // file boundary after the freeze (`switch_to_fork` below), so that the pool does not wait for the seed.
             if allow_steal && state.shared_graph && !state.recycle {
@@ -1312,6 +1317,19 @@ impl CheckerPoolImpl {
             let mut scope = guard.enter();
             crate::sharedgraph::enter_checker(&guard);
             let recycle = allow_steal && state.recycle;
+            // One that was replaced in an earlier pass only does the files that it has checked.
+            let steal = steal && checker_idx < state.checkers.len();
+            // Checks the files that the checker has to check, some of them again if it must be replaced.
+            let check_own =
+                |guard: &mut SlotChecker, scope: &mut Option<CheckerScope>, own: &mut OwnFiles| {
+                    while let Some(&i) = own.files.get(own.checked).filter(|_| !ctx.is_canceled()) {
+                        if cb(guard, i, files[i]) {
+                            own.checked += 1;
+                        } else {
+                            self.replace_checker_in_doubt(state, guard, scope, own, &index_of);
+                        }
+                    }
+                };
             let (mut slot, mut last_victim) = (usize::MAX, usize::MAX);
             while let Some((i, from_other)) = queues_next(
                 &queues,
@@ -1328,7 +1346,13 @@ impl CheckerPoolImpl {
                 {
                     let piece_start = file_times.then(std::time::Instant::now);
                     let cpu_start = if file_times { thread_cpu_seconds() } else { 0.0 };
-                    split.files[s].run_queued_piece(&mut guard, split_ctx.unwrap(), k);
+                    while !ctx.is_canceled() && !split.files[s].run_queued_piece(&mut guard, ctx, k)
+                    {
+                        self.replace_checker_in_doubt(
+                            state, &mut guard, &mut scope, &mut own, &index_of,
+                        );
+                        check_own(&mut guard, &mut scope, &mut own);
+                    }
                     if let Some(piece_start) = piece_start {
                         record_time(
                             split.files[s].file,
@@ -1353,14 +1377,15 @@ impl CheckerPoolImpl {
                 let cpu_start = if cost_cache || file_times { thread_cpu_seconds() } else { 0.0 };
                 let split_file = split.split_of.get(&(i as u32)).map(|&s| &split.files[s]);
                 if let Some(split_file) = split_file {
-                    split_file.run_owner(&mut guard, split_ctx.unwrap());
+                    split_file.run_owner(&mut guard, ctx);
                     // A checker cancelled while it checked a piece must not check the file's rest (its diagnostics
                     // query would panic, as the next file's would: Go's loop stops before it).
                     if ctx.is_canceled() {
                         break;
                     }
                 }
-                cb(&mut guard, i, file);
+                own.files.push(i);
+                check_own(&mut guard, &mut scope, &mut own);
                 if let Some(fi) = index_of[i] {
                     state.touch(fi);
                 }
@@ -1397,12 +1422,10 @@ impl CheckerPoolImpl {
                     && region_sizes.iter().all(|s| s.load(std::sync::atomic::Ordering::Relaxed) <= guard.region_bytes())
                     && queues.iter().any(|q| q.remaining() > 0)
                 {
-                    drop(scope);
-                    self.retire_checker(state, &mut guard);
-                    scope = guard.enter();
-                    crate::sharedgraph::enter_checker(&guard);
+                    self.replace_checker(state, &mut guard, &mut scope);
                 }
             }
+            guard.set_replaceable(false);
             drop(scope);
             if cost_cache {
                 state.file_cpu.lock().unwrap().extend(file_cpu);
@@ -1437,11 +1460,91 @@ impl CheckerPoolImpl {
     }
 }
 
+// What a pass over the checkers does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pass {
+    // It asks the checker of each file, which has checked it, for its types: declaration diagnostics, emit.
+    Later,
+    // It checks the files. A checker can be replaced by a fresh one meanwhile (`Checker::must_be_replaced`).
+    Check,
+    // The same, and files can move between the checkers (`stealing_enabled`), some declaration files in pieces
+    // (splitcheck.rs). The incremental pass does not do that: it records which checker found a global diagnostic first.
+    CheckAnywhere,
+}
+
+// The files that a checker has to check in a pass, as positions in the pass's list of files.
+#[derive(Default)]
+struct OwnFiles {
+    files: Vec<usize>,
+    // How many of them it has checked.
+    checked: usize,
+}
+
 impl CheckerPoolImpl {
+    // Replaces a checker that has perhaps found something that Go does not find (`Checker::must_be_replaced`). Later passes
+    // ask it about the files that it has checked before. Those that can refer to what is in doubt the new one checks again.
+    fn replace_checker_in_doubt(
+        &self,
+        state: &PoolState,
+        slot: &mut SlotChecker,
+        scope: &mut Option<CheckerScope>,
+        own: &mut OwnFiles,
+        index_of: &[Option<usize>],
+    ) {
+        if self.program.checker_recycling {
+            // No later pass runs a checker over them.
+            self.replace_checker(state, slot, scope);
+            return;
+        }
+        let in_doubt = self.program.import_graph().get_files_leading_to(slot.files_in_doubt());
+        let rest = own.files.split_off(own.checked);
+        let (mut again, done): (Vec<usize>, Vec<usize>) = std::mem::take(&mut own.files)
+            .into_iter()
+            .partition(|&i| index_of[i].is_none_or(|i| in_doubt[i]));
+        again.extend(rest);
+        *own = OwnFiles { files: again, checked: 0 };
+        if done.is_empty() {
+            self.replace_checker(state, slot, scope);
+            return;
+        }
+        *scope = None;
+        let diagnostics = slot
+            .diagnostics
+            .is_some()
+            .then(|| tsrs_core::arena::Region::new_scratch(DIAGNOSTICS_REGION_CHUNK));
+        let mut old =
+            std::mem::replace(slot, SlotChecker::new_replacement(self.program, diagnostics));
+        slot.checker.take_over_from(&mut old.checker);
+        let number = {
+            let mut replaced = state.replaced.lock().unwrap();
+            replaced.push(Box::leak(Box::new(CheckerSlot(Mutex::new(old)))));
+            state.checkers.len() + replaced.len() - 1
+        };
+        for i in done.into_iter().filter_map(|i| index_of[i]) {
+            // Read only by later passes, after the work group joined.
+            state.owners[i].store(number as u32, std::sync::atomic::Ordering::Relaxed);
+        }
+        *scope = slot.enter();
+        crate::sharedgraph::enter_checker(slot);
+    }
+
+    // `retire_checker` for the thread that has entered the checker (`scope`) and goes on with the replacement.
+    fn replace_checker(
+        &self,
+        state: &PoolState,
+        slot: &mut SlotChecker,
+        scope: &mut Option<CheckerScope>,
+    ) {
+        *scope = None;
+        self.retire_checker(state, slot);
+        *scope = slot.enter();
+        crate::sharedgraph::enter_checker(slot);
+    }
+
     // Replaces the checker in `slot` by a fresh one in a new region and frees the old checker and its region, keeping
     // its global diagnostics and counters (`RetiredCheckers`). Called between two files of the type-check pass: the
     // diagnostics of the files the old checker checked have been collected, and no later pass runs a checker over
-    // them (the CLI's `--noEmit` check, as for leaf freeing).
+    // them (the CLI's `--noEmit` check, as for leaf freeing) or the replacement checks them again.
     fn retire_checker(&self, state: &PoolState, slot: &mut SlotChecker) {
         let diagnostics = slot.diagnostics.take();
         let mut old =
@@ -1450,6 +1553,7 @@ impl CheckerPoolImpl {
             let _scope = old.enter();
             // Making the replacement left the thread's overlay (sharedgraph.rs): the old checker reads its own again.
             crate::sharedgraph::enter_checker(&old.checker);
+            slot.checker.take_over_from(&mut old.checker);
             let globals = old.checker.get_global_diagnostics();
             let cross_file = old.checker.take_cross_file_diagnostics();
             let mut retired = state.retired.lock().unwrap();
@@ -1482,6 +1586,18 @@ impl CheckerPoolImpl {
 }
 
 impl PoolState {
+    // The checker with a number that `owners` can have.
+    fn slot(&self, i: usize) -> &'static CheckerSlot {
+        match i.checked_sub(self.checkers.len()) {
+            None => &self.checkers[i],
+            Some(i) => self.replaced.lock().unwrap()[i],
+        }
+    }
+
+    fn slot_count(&self) -> usize {
+        self.checkers.len() + self.replaced.lock().unwrap().len()
+    }
+
     // The checker that ran program file `i` (the static assignment unless the file was stolen).
     fn owner_at(&self, i: usize) -> usize {
         // Written by stealing inside a work group, read after it joined.
@@ -2811,7 +2927,7 @@ fn undirected(targets: &[Vec<usize>]) -> Vec<Vec<usize>> {
 // tsrs-only: numbers the strongly connected components of a graph (for imports: the import circles) in the order in
 // which they are complete, so each after all that it refers to. `edge(v, k)` is the `k`th node that `v` refers to.
 // Iterative Tarjan.
-fn components(n: usize, edge: impl Fn(usize, usize) -> Option<usize>) -> Vec<u32> {
+pub(crate) fn components(n: usize, edge: impl Fn(usize, usize) -> Option<usize>) -> Vec<u32> {
     const NONE: u32 = u32::MAX;
     let mut index = vec![NONE; n];
     let mut low = vec![0u32; n];
@@ -2882,6 +2998,55 @@ pub fn import_depths(targets: &[Vec<usize>]) -> Vec<u32> {
     component.iter().map(|&c| depth[c as usize]).collect()
 }
 
+// tsrs-only: which files of a program can refer to what others declare, by their positions in the program.
+pub(crate) struct ImportGraph {
+    positions: FxHashMap<P<SourceFile>, usize>,
+    // The files that each one imports.
+    targets: Vec<Vec<usize>>,
+    // Every file can refer to these.
+    pub(crate) visible_without_import: Vec<usize>,
+}
+
+impl ImportGraph {
+    pub(crate) fn new(program: &Program) -> ImportGraph {
+        let files = program.files.iter().enumerate();
+        ImportGraph {
+            positions: files.clone().map(|(i, &file)| (file, i)).collect(),
+            targets: get_import_targets(program, false),
+            visible_without_import: files
+                .filter(|&(_, &file)| is_visible_without_import(file))
+                .map(|(i, _)| i)
+                .collect(),
+        }
+    }
+
+    pub(crate) fn imports_of(&self, file: P<SourceFile>) -> impl Iterator<Item = usize> {
+        self.positions.get(&file).into_iter().flat_map(|&i| self.targets[i].iter().copied())
+    }
+
+    // By position: whether the file can refer to one of `files`, directly or not.
+    fn get_files_leading_to(&self, files: &[P<SourceFile>]) -> Vec<bool> {
+        let mut importers: Vec<Vec<usize>> = vec![Vec::new(); self.targets.len()];
+        for (i, targets) in self.targets.iter().enumerate() {
+            for &target in targets {
+                importers[target].push(i);
+            }
+        }
+        let mut found = vec![false; self.targets.len()];
+        let mut work: Vec<usize> =
+            files.iter().filter_map(|file| self.positions.get(file).copied()).collect();
+        while let Some(i) = work.pop() {
+            if !std::mem::replace(&mut found[i], true) {
+                work.extend(&importers[i]);
+            }
+        }
+        if self.visible_without_import.iter().any(|&i| found[i]) {
+            found.fill(true);
+        }
+        found
+    }
+}
+
 // tsrs-only: the files that are in an import circle with others, each with the first file of its circle in program
 // order. Two files are in one if each can refer to what the other declares: through imports, or because a file declares
 // something that is visible without an import, in the global scope or by adding to another module. Read by the checker
@@ -2889,14 +3054,15 @@ pub fn import_depths(targets: &[Vec<usize>]) -> Vec<u32> {
 pub(crate) fn import_circles(program: &Program) -> FxHashMap<P<SourceFile>, P<SourceFile>> {
     let files = &program.files;
     let n = files.len();
-    let targets = get_import_targets(program, false);
+    let ImportGraph { targets, visible_without_import, .. } = program.import_graph();
     // One that has neither imports nor code leads nowhere.
-    let visible_without_import: Vec<usize> = (0..n)
+    let visible_without_import: Vec<usize> = visible_without_import
+        .iter()
+        .copied()
         .filter(|&i| {
-            let file = files[i];
-            is_visible_without_import(file)
-                && !(targets[i].is_empty()
-                    && (file.is_declaration_file.get() || ast::is_json_source_file(file)))
+            let has_code =
+                !files[i].is_declaration_file.get() && !ast::is_json_source_file(files[i]);
+            has_code || !targets[i].is_empty()
         })
         .collect();
     // Node `n` stands for what is visible without an import.
@@ -2921,9 +3087,11 @@ pub(crate) fn import_circles(program: &Program) -> FxHashMap<P<SourceFile>, P<So
     circles
 }
 
-// Whether `file` declares something in the global scope or adds to another module.
+// Whether `file` declares something in the global scope (with `export as namespace` too) or adds to another module.
 fn is_visible_without_import(file: P<SourceFile>) -> bool {
-    !ast::is_external_or_common_js_module(file) || !file.module_augmentations().is_empty()
+    !ast::is_external_or_common_js_module(file)
+        || !file.module_augmentations().is_empty()
+        || file.global_exports().is_some()
 }
 
 // tsrs-only: the files that only a file that imports them, directly or not, can refer to, each with its index in the

@@ -1,0 +1,1 @@
+uses.ts(7,14): error TS2322: Type 'A.z' is not assignable to type '1'.

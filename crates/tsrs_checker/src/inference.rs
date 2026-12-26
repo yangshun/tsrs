@@ -1157,6 +1157,9 @@ impl Checker {
 
     // inference.go:699
     fn infer_from_object_types(&mut self, n: P<InferenceState>, source: P<Type>, target: P<Type>) {
+        if self.members_resolving != 0 {
+            self.note_answer_from_members(source);
+        }
         if source.object_flags().intersects(ObjectFlags::Reference)
             && target.object_flags().intersects(ObjectFlags::Reference)
             && (source.target() == target.target()
@@ -2052,13 +2055,14 @@ impl Checker {
         let links = self.value_symbol_links.get(symbol);
         if links.resolved_type.get().is_none() {
             let reverse_links = self.reverse_mapped_symbol_links.get(symbol);
-            let t = self
-                .infer_reverse_mapped_type(
+            let inferred = self.for_answer_from_members(|c| {
+                c.infer_reverse_mapped_type(
                     reverse_links.property_type.get().unwrap(),
                     reverse_links.mapped_type.get().unwrap(),
                     reverse_links.constraint_type.get().unwrap(),
                 )
-                .unwrap_or(self.unknown_type);
+            });
+            let t = inferred.unwrap_or(self.unknown_type);
             self.remember_type(&links.resolved_type, t);
         }
         links.resolved_type.get().unwrap()

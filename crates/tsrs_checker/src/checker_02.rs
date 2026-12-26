@@ -138,9 +138,11 @@ impl Checker {
             if crate::uniontrace::enabled() {
                 crate::uniontrace::report_check_file(self, source_file, None);
             }
-            if self.leaves_out_arguments || self.imports_shared_results() {
-                self.check_postponed(source_file);
+            if !self.begin_file_after_left_out(source_file) {
+                self.ctx = None;
+                return;
             }
+            self.check_postponed(source_file);
             self.run_deferred_type_argument_checks(source_file);
             // Grammar checking
             self.check_grammar_source_file(source_file);
@@ -149,6 +151,9 @@ impl Checker {
                 self.check_source_elements(source_file.statements.nodes());
             }
             self.check_deferred_nodes(source_file);
+            if self.check_rest_in_place() {
+                self.check_deferred_nodes(source_file);
+            }
             if ast::is_external_or_common_js_module(source_file) {
                 self.check_external_module_exports(source_file.as_node());
                 self.register_for_unused_identifiers_check(source_file.as_node());
@@ -196,7 +201,9 @@ impl Checker {
             .map(|(first, last)| TextRange::from_text_pos(first.pos(), last.end()));
         self.diagnostics.begin_file_piece(source_file, span);
         self.suggestion_diagnostics.begin_file_piece(source_file, span);
-        if !self.source_file_links.get(source_file).type_checked.get() {
+        if !self.source_file_links.get(source_file).type_checked.get()
+            && self.begin_file_after_left_out(source_file)
+        {
             if crate::uniontrace::enabled() {
                 crate::uniontrace::report_check_file(self, source_file, Some(&range));
             }

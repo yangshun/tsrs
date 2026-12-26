@@ -21,6 +21,7 @@ pub mod projectreferencefilemapper;
 mod projectreferenceparser;
 mod sharedgraph;
 mod splitcheck;
+mod statementgraph;
 
 pub use checkerpool::{
     Checker, CheckerHandle, CheckerPool, Context, PooledChecker, checker_count_upper_bound,

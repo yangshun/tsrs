@@ -2528,7 +2528,8 @@ impl Checker {
         if !prop.check_flags().intersects(CheckFlags::IsDiscriminantComputed) {
             prop.set_check_flags(prop.check_flags() | CheckFlags::IsDiscriminantComputed);
             if prop.check_flags().contains(CheckFlags::NonUniformAndLiteral) {
-                self.flow_memo.open_discriminants.push(prop);
+                let serial = self.begin_unfinished();
+                self.flow_memo.open_discriminants.push((prop, serial));
                 let prop_type = self.get_type_of_symbol(prop);
                 let discriminant = !self.is_generic_type(prop_type);
                 self.flow_memo.open_discriminants.pop();
@@ -2541,9 +2542,10 @@ impl Checker {
             return true;
         }
         if !self.flow_memo.open_discriminants.is_empty()
-            && self.flow_memo.open_discriminants.contains(&prop)
+            && self.flow_memo.open_discriminants.iter().any(|&(open, _)| open == prop)
         {
             self.flow_memo.taint(0);
+            self.note_unfinished_since(None, 0, "a discriminant");
         }
         false
     }
@@ -2569,7 +2571,8 @@ impl Checker {
     pub(crate) fn get_key_property_name(&mut self, t: P<Type>) -> String {
         let u = t.as_union_type();
         if u.key_property_name().is_empty() {
-            let (key_property_name, constituent_map) = self.compute_key_property_name_and_map(t);
+            let (key_property_name, constituent_map) =
+                self.for_answer_from_members(|c| c.compute_key_property_name_and_map(t));
             if !u.key_property_name().is_empty() {
                 // Computing it came back to the union and cached what the types of the moment gave.
                 self.forget_answers();
@@ -2974,7 +2977,7 @@ impl Checker {
             return false;
         }
         if !check_flags.intersects(CheckFlags::IsDiscriminantComputed)
-            || self.flow_memo.open_discriminants.contains(&prop)
+            || self.flow_memo.open_discriminants.iter().any(|&(open, _)| open == prop)
         {
             return true;
         }
@@ -3188,7 +3191,8 @@ impl Checker {
                 if self.variance_stack.is_empty() {
                     self.resolution_start = self.type_resolutions.len();
                 }
-                self.variance_stack.push(VarianceStackEntry { symbol, type_parameters });
+                let serial = self.begin_unfinished();
+                self.variance_stack.push(VarianceStackEntry { symbol, type_parameters, serial });
                 let mut variances = vec![VarianceFlags::Invariant; type_parameters.len()];
                 for (i, &tp) in type_parameters.iter().enumerate() {
                     let modifiers = Self::get_type_parameter_modifiers(tp);
@@ -4248,10 +4252,10 @@ impl Checker {
             if let Some(target) = sig.target() {
                 let target_type_predicate = self.get_type_predicate_of_signature(target);
                 if let Some(target_type_predicate) = target_type_predicate {
-                    let predicate = self.instantiate_type_predicate(
-                        target_type_predicate,
-                        sig.mapper.get().unwrap(),
-                    );
+                    let mapper = sig.mapper.get().unwrap();
+                    let predicate = self.for_answer_from_members(|c| {
+                        c.instantiate_type_predicate(target_type_predicate, mapper)
+                    });
                     self.replace_type_predicate(sig, predicate);
                 }
             } else if let Some(composite) = sig.composite() {
@@ -4280,7 +4284,8 @@ impl Checker {
                         self.no_type_predicate,
                     ); // avoid infinite loop
                     self.flow_memo.open_type_predicates.push(sig);
-                    let predicate = self.get_type_predicate_from_body(declaration);
+                    let predicate =
+                        self.for_kept_answer(|c| c.get_type_predicate_from_body(declaration));
                     self.flow_memo.open_type_predicates.pop();
                     sig.set_resolved_type_predicate(predicate, self.no_type_predicate);
                 }
@@ -4295,6 +4300,7 @@ impl Checker {
         if sig.resolved_type_predicate(self.no_type_predicate) == Some(self.no_type_predicate) {
             if self.flow_memo.open_type_predicates.contains(&sig) {
                 self.flow_memo.taint(0);
+                self.note_unfinished_since(sig.declaration(), 0, "a type predicate");
             }
             return None;
         }
@@ -4433,12 +4439,10 @@ impl Checker {
             return true;
         }
         signature.resolved_return_type.get().is_none()
-            && self
-                .find_resolution_cycle_start_index(
-                    TypeSystemEntity::Signature(signature),
-                    TypeSystemPropertyName::ResolvedReturnType,
-                )
-                .is_some()
+            && self.is_being_resolved(
+                TypeSystemEntity::Signature(signature),
+                TypeSystemPropertyName::ResolvedReturnType,
+            )
     }
 
     // relater.go:2152

@@ -471,12 +471,14 @@ corpus took fewer than 1,000 steps. Off under `--checkerAssignment go`.
 While a checker computes the type of a declaration without an annotation, a call whose type does not depend on its
 arguments (one signature that is not generic, explicit type arguments, or overloads that all return one type) is not
 checked there but later, once, by the checker of its file (`crates/tsrs_checker/src/typeonly.rs`,
-notes/perf-type-only-evaluation.md). On in one-shot `--fast` compilations and `--build`; off under Go-compatible history,
-in watch mode, the language server, the API and the linter.
+notes/perf-type-only-evaluation.md). An argument that can lead back to its own declaration, or to a loop in the file
+that is being checked, is checked on the way. If something that a checker left out turns out to matter, another checker
+takes over that leaves out less. On in one-shot `--fast` compilations and `--build`; off under Go-compatible history, in
+watch mode, the language server, the API and the linter.
 
 | variable | values | effect |
 | --- | --- | --- |
-| `TSRS_TYPE_ONLY` | unset, `0` | `0` checks every argument on the way, as tsgo does |
+| `TSRS_TYPE_ONLY` | unset, `0`, `outside`, `again`, `log` | `0` checks every argument on the way, as tsgo does; `outside` those that a file of the same import circle asks for. `again` replaces every checker that has left something out, to test that. `log` prints on stderr when one is replaced, and why |
 
 ## Shared declaration results between checkers: `TSRS_SHARED_RESULTS`
 

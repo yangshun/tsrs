@@ -1383,6 +1383,16 @@ impl Relater {
         // tsrs-only: a result computed while a TS2590 was reported (a constraint that became the error type) is not
         // recorded, so that the next comparison evaluates and reports again (`Checker::too_complex_since`).
         let record = !c.too_complex_since(too_complex_before);
+        if c.members_resolving != 0 && record {
+            // What the source does not have yet can make it false or true (an optional property), what the target does not
+            // have yet only true. Nothing is related to never, whatever it has.
+            if result != Ternary::FALSE {
+                c.note_answer_from_members(target);
+            }
+            if !target.flags().intersects(TypeFlags::Never) {
+                c.note_answer_from_members(source);
+            }
+        }
         if result == Ternary::FALSE {
             // A false result goes straight into global cache (when something is false under
             // assumptions it will also be false without assumptions)

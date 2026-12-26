@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "es2016",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "importHelpers": true
+  },
+  "files": ["uses.ts", "values.ts"]
+}

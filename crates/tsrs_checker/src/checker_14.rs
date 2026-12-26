@@ -144,14 +144,17 @@ impl Checker {
             type_id: t.id,
         };
         if let Some(&cached) = self.cached_types.get(&key) {
-            if cached == t && self.simplifying_indexed_accesses.contains(&t) {
+            if cached == t && self.simplifying_indexed_accesses.iter().any(|&(open, _)| open == t) {
                 self.flow_memo.taint(0); // it may still get a simpler form
+                self.note_unfinished_since(None, 0, "an indexed access");
             }
             return if_else(cached == self.circular_constraint_type, t, cached);
         }
         self.cached_types.insert(key, t);
-        self.simplifying_indexed_accesses.push(t);
-        let mut result = self.get_simplified_indexed_access_type_worker(t, writing);
+        let serial = self.begin_unfinished();
+        self.simplifying_indexed_accesses.push((t, serial));
+        let mut result = self
+            .for_answer_from_members(|c| c.get_simplified_indexed_access_type_worker(t, writing));
         self.simplifying_indexed_accesses.pop();
         if result != t {
             // If the simplification is a union type that includes t, remove t from the type.
@@ -298,7 +301,8 @@ impl Checker {
         if let Some(&cached) = self.cached_types.get(&key) {
             return cached;
         }
-        let result = self.get_simplified_conditional_type_worker(t, writing);
+        let result =
+            self.for_answer_from_members(|c| c.get_simplified_conditional_type_worker(t, writing));
         self.cache_type(key, result);
         result
     }
@@ -625,8 +629,10 @@ impl Checker {
                     .unwrap()
                     .type_node()
                     .unwrap();
-                let from_node = self.get_type_from_type_node(type_node);
-                let modifiers_type = self.instantiate_type(from_node, m.mapper.get());
+                let modifiers_type = self.for_answer_from_members(|c| {
+                    let from_node = c.get_type_from_type_node(type_node);
+                    c.instantiate_type(from_node, m.mapper.get())
+                });
                 self.replace_cached_type(&m.modifiers_type, modifiers_type);
             } else {
                 // Otherwise, get the declared constraint type, and if the constraint type is a type parameter,
@@ -644,10 +650,9 @@ impl Checker {
                 if let Some(extended_constraint) =
                     extended_constraint.filter(|e| e.flags().intersects(TypeFlags::Index))
                 {
-                    let modifiers_type = self.instantiate_type(
-                        extended_constraint.as_index_type().target.get().unwrap(),
-                        m.mapper.get(),
-                    );
+                    let target = extended_constraint.as_index_type().target.get().unwrap();
+                    let modifiers_type = self
+                        .for_answer_from_members(|c| c.instantiate_type(target, m.mapper.get()));
                     self.replace_cached_type(&m.modifiers_type, modifiers_type);
                 } else {
                     self.replace_cached_type(&m.modifiers_type, self.unknown_type);
@@ -3177,6 +3182,7 @@ impl Checker {
             self.flow_memo.taint(0);
             self.shared_track.events |= 2; // sharedresults.rs
             self.note_call_reentry(call_target);
+            self.note_unfinished_call(call_target);
             self.resolving_signature
         } else {
             self.get_resolved_signature(call_target, None, CheckMode::Normal)

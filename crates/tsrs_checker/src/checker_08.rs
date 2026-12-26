@@ -1885,7 +1885,8 @@ impl Checker {
         let kind = resolution_kind as usize;
         if links[kind].get().is_none() {
             self.member_tables_resolving += 1;
-            self.shared_track.open_member_tables.push(symbol);
+            let serial = self.begin_unfinished();
+            self.shared_track.open_member_tables.push((symbol, serial));
             let is_static = resolution_kind == MembersOrExportsResolutionKind::ResolvedExports;
             let mut early_symbols = symbol.exports();
             if !is_static {
@@ -1928,9 +1929,12 @@ impl Checker {
             self.shared_track.open_member_tables.pop();
             self.member_tables_resolving -= 1;
         } else if self.member_tables_resolving != 0
-            && self.shared_track.open_member_tables.contains(&symbol)
+            && let Some(&(_, since)) =
+                self.shared_track.open_member_tables.iter().find(|(open, _)| *open == symbol)
         {
             self.shared_track.events |= crate::sharedresults::HALF_BUILT_TABLE;
+            let node = symbol.declarations().first().copied();
+            self.note_unfinished_since(node, since, "a member table");
         }
         links[kind].get()
     }
@@ -2767,12 +2771,7 @@ impl Checker {
     pub(crate) fn try_resolve_alias(&mut self, symbol: P<Symbol>) -> Option<P<Symbol>> {
         let links = self.alias_symbol_links.get(symbol);
         if links.alias_target.get().is_some()
-            || self
-                .find_resolution_cycle_start_index(
-                    symbol.into(),
-                    TypeSystemPropertyName::AliasTarget,
-                )
-                .is_none()
+            || !self.is_being_resolved(symbol.into(), TypeSystemPropertyName::AliasTarget)
         {
             return Some(self.resolve_alias(symbol));
         }
@@ -3129,7 +3128,8 @@ impl Checker {
             }
             self.instantiated_symbols_resolving.push(symbol);
             let target_type = self.get_type_of_symbol(links.target().unwrap());
-            let t = self.instantiate_type(target_type, links.mapper());
+            let mapper = links.mapper();
+            let t = self.for_answer_from_members(|c| c.instantiate_type(target_type, mapper));
             self.instantiated_symbols_resolving.pop();
             self.remember_type(&links.resolved_type, t);
         }
@@ -3141,7 +3141,8 @@ impl Checker {
         let links = self.value_symbol_links.get(symbol);
         if links.write_type().is_none() {
             let target_type = self.get_write_type_of_symbol(links.target().unwrap()).unwrap();
-            let t = self.instantiate_type(target_type, links.mapper());
+            let mapper = links.mapper();
+            let t = self.for_answer_from_members(|c| c.instantiate_type(target_type, mapper));
             let previous = links.write_type();
             links.set_write_type(Some(t));
             self.note_replaced(previous, t);
@@ -3924,11 +3925,15 @@ impl Checker {
             let mut constraint: Option<P<Type>>;
             if let Some(target) = tp.target.get() {
                 let target_constraint = self.get_constraint_of_type_parameter(target);
-                constraint = target_constraint.map(|tc| self.instantiate_type(tc, tp.mapper.get()));
+                constraint = target_constraint.map(|tc| {
+                    self.for_answer_from_members(|c| c.instantiate_type(tc, tp.mapper.get()))
+                });
             } else {
                 let constraint_declaration = Self::get_constraint_declaration(t);
                 if let Some(constraint_declaration) = constraint_declaration {
-                    let mut c = self.get_type_from_type_node(constraint_declaration);
+                    let mut c = self.for_answer_from_members(|c| {
+                        c.get_type_from_type_node(constraint_declaration)
+                    });
                     if c.flags().intersects(TypeFlags::Any) && !self.is_error_type(c) {
                         // use stringNumberSymbolType as the base constraint for mapped type key constraints (unknown isn;t assignable to that, but `any` was),
                         // use unknown otherwise

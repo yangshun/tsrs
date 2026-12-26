@@ -1109,6 +1109,8 @@ pub struct WideningContext {
 pub struct VarianceStackEntry {
     pub(crate) symbol: P<Symbol>,
     pub(crate) type_parameters: &'static [P<Type>],
+    /// tsrs-only: the serial (flowmemo.rs) at which it was begun.
+    pub(crate) serial: u32,
 }
 
 pub(crate) struct ResolvingObjectType {
@@ -1402,8 +1404,17 @@ pub struct Checker {
     /// tsrs: the instantiated symbols whose types are being computed. A type stored for one of them meanwhile is
     /// replaced when the outer computation ends (`intersection_property_reduces_to_never`).
     pub(crate) instantiated_symbols_resolving: Vec<P<Symbol>>,
+    /// tsrs-only: the intersections that are being tested for never, with the serial at which that was begun, and the
+    /// declarations whose types were made from one of them meanwhile (typeonly.rs).
+    pub(crate) tested_intersections: Vec<(P<Type>, u32)>,
+    pub(crate) read_while_tested: Vec<(P<Type>, crate::typeonly::Subject)>,
     /// The types whose members `resolve_structured_type_members` is resolving, outermost first.
     pub(crate) members_in_progress: Vec<P<Type>>,
+    /// tsrs-only: the serial (flowmemo.rs) at which each of them was begun, and `members_in_progress_bits` before. Empty
+    /// with Go's history.
+    pub(crate) members_in_progress_since: Vec<(u32, u64)>,
+    /// tsrs-only: a bit for each of them (`are_members_perhaps_in_progress`).
+    pub(crate) members_in_progress_bits: u64,
     /// tsrs-only (`--fast`): the mapped types that `with_mapped_type_open` is working on.
     pub(crate) open_mapped_types: Vec<crate::checker_10::OpenMappedType>,
     /// `UnionLeaves` of the large union asked for a property last, and the `members_reset_epoch` it was made in.
@@ -1441,8 +1452,12 @@ pub struct Checker {
     /// never-intersection reduction, enum member values, and whether a union is `undefined | null | {}`. Such a read
     /// taints what is being memoized.
     pub(crate) early_marked: u32,
+    /// When the innermost running computation of `for_kept_answer` (typeonly.rs) began.
+    pub(crate) kept_answer_since: u32,
+    /// The computations of `for_kept_answer` and `for_instance` that are running, outermost first.
+    pub(crate) open_answers: Vec<crate::typeonly::OpenAnswer>,
     /// The types `get_simplified_indexed_access_type` is simplifying: until it is done, a type stands for its own result.
-    pub(crate) simplifying_indexed_accesses: Vec<P<Type>>,
+    pub(crate) simplifying_indexed_accesses: Vec<(P<Type>, u32)>,
     /// tsrs-only: in-progress resolutions `find_resolution_cycle_start_index` found (wrapping; `effect_free_since`).
     pub(crate) resolution_cycles: u32,
     /// The last `program.get_emit_module_format_of_file` answer (`emit_module_format_of_file`).
@@ -1547,12 +1562,10 @@ pub struct Checker {
     pub(crate) base_types_circular: Vec<P<Type>>,
     pub(crate) base_types_constraint_log: Vec<WindowConstraint>,
     pub(crate) resolution_start: usize,
-    /// What the imports of the files with calls whose arguments were looked at call things (typeonly.rs).
-    pub(crate) import_names: FxHashMap<P<SourceFile>, std::rc::Rc<crate::typeonly::ImportNames>>,
     pub(crate) variance_stack: Vec<VarianceStackEntry>,
     pub(crate) call_resolution_stack: Vec<P<Node>>,
-    /// tsrs-only: whether this checker may leave out arguments (typeonly.rs), and whether it does so now.
-    pub(crate) leaves_out_arguments: bool,
+    /// tsrs-only: what this checker leaves out (typeonly.rs), and whether it leaves out arguments now.
+    pub(crate) left_out: crate::typeonly::LeftOut,
     pub(crate) type_only: bool,
     pub(crate) apparent_argument_count: Option<usize>,
     pub(crate) last_get_combined_node_flags_node: Option<P<Node>>,
@@ -1963,7 +1976,11 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         long_property_lists: FxHashMap::default(),
         name_counts_pool: Vec::new(),
         instantiated_symbols_resolving: Vec::new(),
+        tested_intersections: Vec::new(),
+        read_while_tested: Vec::new(),
         members_in_progress: Vec::new(),
+        members_in_progress_since: Vec::new(),
+        members_in_progress_bits: 0,
         open_mapped_types: Vec::new(),
         union_leaves: None,
         last_large_union: None,
@@ -1977,6 +1994,8 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         members_resolving: 0,
         member_tables_resolving: 0,
         early_marked: 0,
+        kept_answer_since: 0,
+        open_answers: Vec::new(),
         simplifying_indexed_accesses: Vec::new(),
         resolution_cycles: 0,
         last_emit_module_format: None,
@@ -2078,10 +2097,9 @@ pub fn new_checker(program: &'static dyn Program) -> Box<Checker> {
         base_types_circular: Vec::new(),
         base_types_constraint_log: Vec::new(),
         resolution_start: 0,
-        import_names: FxHashMap::default(),
         variance_stack: Vec::new(),
         call_resolution_stack: Vec::new(),
-        leaves_out_arguments: crate::typeonly::leaves_out_arguments(program),
+        left_out: crate::typeonly::LeftOut::new(program),
         type_only: false,
         apparent_argument_count: None,
         last_get_combined_node_flags_node: None,
@@ -2554,7 +2572,11 @@ impl Checker {
             long_property_lists: FxHashMap::default(),
             name_counts_pool: Vec::new(),
             instantiated_symbols_resolving: Vec::new(),
+            tested_intersections: Vec::new(),
+            read_while_tested: Vec::new(),
             members_in_progress: Vec::new(),
+            members_in_progress_since: Vec::new(),
+            members_in_progress_bits: 0,
             open_mapped_types: Vec::new(),
             union_leaves: None,
             last_large_union: None,
@@ -2568,6 +2590,8 @@ impl Checker {
             members_resolving: 0,
             member_tables_resolving: 0,
             early_marked: 0,
+            kept_answer_since: 0,
+            open_answers: Vec::new(),
             simplifying_indexed_accesses: Vec::new(),
             resolution_cycles: 0,
             context_free_types: base.context_free_types.clone(),
@@ -2671,10 +2695,9 @@ impl Checker {
             base_types_circular: Vec::new(),
             base_types_constraint_log: Vec::new(),
             resolution_start: base.resolution_start,
-            import_names: FxHashMap::default(),
             variance_stack: Vec::new(),
             call_resolution_stack: Vec::new(),
-            leaves_out_arguments: base.leaves_out_arguments,
+            left_out: crate::typeonly::LeftOut::new(base.program),
             type_only: false,
             apparent_argument_count: base.apparent_argument_count,
             last_get_combined_node_flags_node: None,

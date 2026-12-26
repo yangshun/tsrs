@@ -1,0 +1,5 @@
+class.ts(4,18): error TS7022: 'p' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+mapped-uses.ts(4,24): error TS2339: Property 'c' does not exist on type 'Named'.
+mapped.ts(4,14): error TS7022: 'first' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+property.ts(4,14): error TS7022: 'first' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+signature.ts(4,12): error TS7022: 'first' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.

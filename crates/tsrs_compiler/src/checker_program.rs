@@ -2,6 +2,7 @@
 
 use rustc_hash::FxHashMap;
 use tsrs_ast::{Diagnostic, Node, SourceFile, SourceFileMetaData};
+use tsrs_checker::statementgraph::StatementGraph;
 use tsrs_core::tspath::Path;
 use tsrs_core::{CompilerOptions, ModuleKind, P, ResolutionMode};
 use tsrs_module::symlinks::KnownSymlinks;
@@ -148,6 +149,22 @@ impl tsrs_checker::Program for Program {
             .get_or_init(|| crate::checkerpool::tsgo_default_check_slots(self))
             .get(&file)
             .copied()
+    }
+
+    fn statement_graph(&self) -> Option<&StatementGraph> {
+        Some(Self::statement_graph(self))
+    }
+
+    fn statement_graph_of(&self, file: P<SourceFile>) -> Option<&StatementGraph> {
+        Some(Self::statement_graph_of(self, file))
+    }
+
+    fn imported_files(&self, file: P<SourceFile>) -> Vec<P<SourceFile>> {
+        self.import_graph().imports_of(file).map(|i| self.files[i]).collect()
+    }
+
+    fn files_visible_without_import(&self) -> Vec<P<SourceFile>> {
+        self.import_graph().visible_without_import.iter().map(|&i| self.files[i]).collect()
     }
 
     fn import_circle(&self, file: P<SourceFile>) -> P<SourceFile> {

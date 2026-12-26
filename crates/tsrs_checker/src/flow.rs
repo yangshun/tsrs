@@ -2666,6 +2666,7 @@ impl Checker {
             self.flow_memo.taint(serial);
             self.shared_track.events |= 64; // sharedresults.rs
             self.shared_track.loop_serial = self.shared_track.loop_serial.min(serial);
+            self.note_unfinished_loop(f.ref_node(), key, serial);
             let union_type = self.get_union_or_evolving_array_type(
                 f,
                 &in_process_types,
@@ -3786,7 +3787,11 @@ impl Checker {
         if links.exhaustive_state.get() == ExhaustiveState::Unknown {
             // Indicate resolution is in process
             links.exhaustive_state.set(ExhaustiveState::Computing);
-            let is_exhaustive = self.compute_exhaustive_switch_statement(node);
+            let since = self.begin_unfinished();
+            self.shared_track.open_switches.push((node, since));
+            let is_exhaustive =
+                self.for_kept_answer(|c| c.compute_exhaustive_switch_statement(node));
+            self.shared_track.open_switches.pop();
             if links.exhaustive_state.get() == ExhaustiveState::Computing {
                 links.exhaustive_state.set(if is_exhaustive {
                     ExhaustiveState::True
@@ -3797,6 +3802,7 @@ impl Checker {
         } else if links.exhaustive_state.get() == ExhaustiveState::Computing {
             // Resolve circularity to false
             links.exhaustive_state.set(ExhaustiveState::False);
+            self.note_unfinished_switch(node);
         }
         links.exhaustive_state.get() == ExhaustiveState::True
     }
@@ -3901,8 +3907,9 @@ impl Checker {
         let links = self.switch_statement_links.get(node);
         if !links.switch_types_computed.get() {
             let clauses = node.as_switch_statement().case_block.as_case_block().clauses.nodes();
-            let mut types = Vec::with_capacity(clauses.len());
-            types.extend(clauses.iter().map(|&clause| self.get_type_of_switch_clause(clause)));
+            let types: Vec<P<Type>> = self.for_kept_answer(|c| {
+                clauses.iter().map(|&clause| c.get_type_of_switch_clause(clause)).collect()
+            });
             // (The type of a case can come back to this switch.)
             let previous =
                 links.switch_types_computed.replace(true).then(|| links.switch_types.get());
@@ -3927,47 +3934,7 @@ impl Checker {
         let effects_signature = links.effects_signature(node);
         let mut signature = effects_signature.get();
         if signature.is_none() {
-            // A call expression parented by an expression statement is a potential assertion. Other call
-            // expressions are potential type predicate function calls. In order to avoid triggering
-            // circularities in control flow analysis, we use getTypeOfDottedName when resolving the call
-            // target expression of an assertion.
-            let mut func_type: Option<P<Type>> = None;
-            if ast::is_binary_expression(node) {
-                let right_type =
-                    self.check_non_null_expression(node.as_binary_expression().right());
-                func_type = self.get_symbol_has_instance_method_of_object_type(right_type);
-            } else if ast::is_expression_statement(node.parent().unwrap()) {
-                func_type = self
-                    .get_type_of_dotted_name(node.expression().unwrap(), None /*diagnostic*/);
-            } else if node.expression().unwrap().kind() != Kind::SuperKeyword {
-                let expression = node.expression().unwrap();
-                if ast::is_optional_chain(node) {
-                    let expression_type = self.check_expression(expression);
-                    let optional_type =
-                        self.get_optional_expression_type(expression_type, expression);
-                    func_type = Some(self.check_non_null_type(optional_type, expression));
-                } else {
-                    func_type = Some(self.check_non_null_expression(expression));
-                }
-            }
-            let mut apparent_type: Option<P<Type>> = None;
-            if let Some(func_type) = func_type {
-                apparent_type = Some(self.get_apparent_type(func_type));
-            }
-            let signatures = self.get_signatures_of_type(
-                apparent_type.unwrap_or(self.unknown_type),
-                SignatureKind::Call,
-            );
-            if signatures.len() == 1 && signatures[0].type_parameters().is_empty() {
-                signature = Some(signatures[0]);
-            } else if signatures.iter().any(|&s| self.has_type_predicate_or_never_return_type(s)) {
-                signature = Some(self.get_resolved_signature(node, None, CheckMode::Normal));
-            }
-            if !(signature.is_some()
-                && self.has_type_predicate_or_never_return_type(signature.unwrap()))
-            {
-                signature = Some(self.unknown_signature);
-            }
+            signature = Some(self.for_kept_answer(|c| c.compute_effects_signature(node)));
             if effects_signature.replace(signature).is_some_and(|inner| Some(inner) != signature) {
                 // A re-entrant call cached another answer first; what was computed from it is stale.
                 self.forget_reachable_flow_nodes();
@@ -3977,6 +3944,47 @@ impl Checker {
             return None;
         }
         signature
+    }
+
+    fn compute_effects_signature(&mut self, node: P<Node>) -> P<Signature> {
+        // A call expression parented by an expression statement is a potential assertion. Other call
+        // expressions are potential type predicate function calls. In order to avoid triggering
+        // circularities in control flow analysis, we use getTypeOfDottedName when resolving the call
+        // target expression of an assertion.
+        let mut func_type: Option<P<Type>> = None;
+        if ast::is_binary_expression(node) {
+            let right_type = self.check_non_null_expression(node.as_binary_expression().right());
+            func_type = self.get_symbol_has_instance_method_of_object_type(right_type);
+        } else if ast::is_expression_statement(node.parent().unwrap()) {
+            func_type =
+                self.get_type_of_dotted_name(node.expression().unwrap(), None /*diagnostic*/);
+        } else if node.expression().unwrap().kind() != Kind::SuperKeyword {
+            let expression = node.expression().unwrap();
+            if ast::is_optional_chain(node) {
+                let expression_type = self.check_expression(expression);
+                let optional_type = self.get_optional_expression_type(expression_type, expression);
+                func_type = Some(self.check_non_null_type(optional_type, expression));
+            } else {
+                func_type = Some(self.check_non_null_expression(expression));
+            }
+        }
+        let mut apparent_type: Option<P<Type>> = None;
+        if let Some(func_type) = func_type {
+            apparent_type = Some(self.get_apparent_type(func_type));
+        }
+        let signatures = self.get_signatures_of_type(
+            apparent_type.unwrap_or(self.unknown_type),
+            SignatureKind::Call,
+        );
+        let mut signature = None;
+        if signatures.len() == 1 && signatures[0].type_parameters().is_empty() {
+            signature = Some(signatures[0]);
+        } else if signatures.iter().any(|&s| self.has_type_predicate_or_never_return_type(s)) {
+            signature = Some(self.get_resolved_signature(node, None, CheckMode::Normal));
+        }
+        signature
+            .filter(|&s| self.has_type_predicate_or_never_return_type(s))
+            .unwrap_or(self.unknown_signature)
     }
 
     /**

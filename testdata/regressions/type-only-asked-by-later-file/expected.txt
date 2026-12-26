@@ -1,0 +1,2 @@
+run.ts(19,14): error TS2322: Type '"busy" | "idle"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.

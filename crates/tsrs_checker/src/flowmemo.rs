@@ -199,7 +199,7 @@ pub struct FlowMemo {
     pub(crate) open_type_predicates: Vec<P<Signature>>,
     /// The union properties whose `IsDiscriminant` flag is being computed (`is_discriminant_union_property`): until it is
     /// final they read as no discriminants.
-    pub(crate) open_discriminants: Vec<P<Symbol>>,
+    pub(crate) open_discriminants: Vec<(P<Symbol>, u32)>,
     /// Go caches the last `isReachableFlowNode` result and clears it when passing a reduce label. However, an
     /// unchecked `switch` or call reached below that label can run nested reachability checks (without the label) and
     /// repopulate the cache, which the outer walk may then hit. Because those results depend on every intermediate

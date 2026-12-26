@@ -1668,6 +1668,7 @@ impl Checker {
                         if links.flags.get().intersects(NodeCheckFlags::InCheckIdentifier) {
                             // Narrowing is skipped only while the parent type is still being resolved (flow memo).
                             self.flow_memo.taint(0);
+                            self.note_unfinished_since(Some(parent), 0, "a binding pattern");
                         } else {
                             links.flags.set(links.flags.get() | NodeCheckFlags::InCheckIdentifier);
                             self.flow_memo.open_names_and_patterns += 1;
@@ -2124,7 +2125,9 @@ impl Checker {
         );
         self.diagnostic_adds = self.diagnostic_adds.wrapping_add(1);
         // Discard diagnostics created while at the maximum number of recursive TypeToString invocations.
-        if self.serialization_level < MAX_SERIALIZATION_LEVEL {
+        let is_printed = self.serialization_level < MAX_SERIALIZATION_LEVEL;
+        self.note_error(diagnostic, is_printed);
+        if is_printed {
             if self.shared_results == crate::sharedresults::SharedResultsMode::On {
                 return self.add_diagnostic_while_sharing(diagnostic);
             }

@@ -213,7 +213,8 @@ impl Checker {
             // The constraint is cached because it can be expensive to compute (e.g. when the index type is constrained
             // to a large union) and type relations may request it many times, such as once per constituent of a target
             // union.
-            let constraint = self.compute_constraint_from_indexed_access(t);
+            let constraint =
+                self.for_answer_from_members(|c| c.compute_constraint_from_indexed_access(t));
             let constraint = constraint.unwrap_or(self.no_constraint_type);
             self.replace_cached_type(&d.resolved_constraint, constraint);
             self.log_window_constraint(WindowConstraint::IndexedAccess(t));
@@ -2582,7 +2583,8 @@ impl Checker {
                     links.has_name.get().is_true(),
                 );
             }
-            let expr_type = self.get_type_of_expression(node.expression().unwrap());
+            let expr_type =
+                self.for_kept_answer(|c| c.get_type_of_expression(node.expression().unwrap()));
             let (name, exists) = Self::try_get_name_from_type(expr_type);
             let interned = alloc_str(&name);
             links.name.set(interned);
@@ -2637,6 +2639,7 @@ impl Checker {
             self.find_resolution_cycle_start_index(target, property_name)
         {
             // A cycle was found
+            self.note_circle(resolution_cycle_start_index);
             for element in self.type_resolutions.iter_mut().skip(resolution_cycle_start_index) {
                 element.result = false;
             }
@@ -2653,7 +2656,7 @@ impl Checker {
     pub(crate) fn pop_type_resolution(&mut self) -> bool {
         let result = self.type_resolutions.pop().unwrap().result;
         if !result {
-            self.shared_results_note_circle();
+            self.publish_nothing_more();
         }
         result
     }
@@ -2679,6 +2682,35 @@ impl Checker {
             }
         }
         None
+    }
+
+    /// Whether that is so, for a caller that does something else then than Go's `pushTypeResolution`.
+    pub(crate) fn is_being_resolved(
+        &mut self,
+        target: TypeSystemEntity,
+        property_name: TypeSystemPropertyName,
+    ) -> bool {
+        let Some(at) = self.find_resolution_cycle_start_index(target, property_name) else {
+            return false;
+        };
+        let resolution = self.type_resolutions[at];
+        let serial = resolution.serial;
+        let subject = crate::typeonly::get_subjects_of(resolution.target).into_iter().next();
+        let why = "a type that is being resolved";
+        self.note_unfinished_since_resolution(subject, at + 1, serial, why);
+        true
+    }
+
+    /// The same for the base constraint of `t` and an answer that is kept for good.
+    pub(crate) fn is_base_constraint_being_resolved(&mut self, t: P<Type>) -> bool {
+        let property_name = TypeSystemPropertyName::ResolvedBaseConstraint;
+        let is_found = self.find_resolution_cycle_start_index(t.into(), property_name).is_some();
+        if is_found
+            && let Some(subject) = crate::typeonly::get_subjects_of(t.into()).into_iter().next()
+        {
+            self.note_unfinished(subject);
+        }
+        is_found
     }
 
     // `r: P<TypeResolution>` -> `r: &TypeResolution` (TypeResolution is a plain value struct stored in
@@ -2829,8 +2861,15 @@ impl Checker {
         t: P<Type>,
     ) -> &'static [P<Symbol>] {
         let d = t.as_union_or_intersection_type();
-        if d.resolved_properties().is_none()
-            && t.flags().intersects(TypeFlags::Intersection)
+        if d.resolved_properties().is_none() {
+            self.for_answer_from_members(|c| c.resolve_properties_of_union_or_intersection_type(t));
+        }
+        d.resolved_properties().unwrap()
+    }
+
+    fn resolve_properties_of_union_or_intersection_type(&mut self, t: P<Type>) {
+        let d = t.as_union_or_intersection_type();
+        if t.flags().intersects(TypeFlags::Intersection)
             && let Some(props) = self.properties_of_settled_intersection(t)
         {
             self.replace_resolved_properties(t, props);
@@ -2876,7 +2915,6 @@ impl Checker {
             }
             self.replace_resolved_properties(t, alloc_vec(props));
         }
-        d.resolved_properties().unwrap()
     }
 
     /// Caches the properties of a union or intersection type. Making them can have come back to the type and cached a
@@ -2944,6 +2982,7 @@ impl Checker {
                     return Some(symbol);
                 }
             }
+            self.note_members_in_progress(t);
             if skip_object_function_property_augment {
                 return None;
             }
@@ -3217,7 +3256,9 @@ impl Checker {
         }
         match self.get_member_hashed(t, key) {
             Some(symbol) if symbol.flags().intersects(SymbolFlags::Value) => Some(Some(symbol)),
-            None if skip_object_function_property_augment || !self.may_be_augment_member(key) => {
+            None if !self.are_members_perhaps_in_progress(t)
+                && (skip_object_function_property_augment || !self.may_be_augment_member(key)) =>
+            {
                 Some(None)
             }
             Some(_) | None => None,
@@ -3331,6 +3372,7 @@ impl Checker {
         if t.flags().intersects(TypeFlags::StructuredType)
             && t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
             && !t.object_flags().intersects(ObjectFlags::Mapped | ObjectFlags::ReverseMapped)
+            && !self.are_members_perhaps_in_progress(t)
         {
             let resolved = t.as_structured_type();
             return if kind == SignatureKind::Call {
@@ -3380,6 +3422,7 @@ impl Checker {
     pub(crate) fn index_infos_of_structured_type(&mut self, t: P<Type>) -> &'static [P<IndexInfo>] {
         if t.flags().intersects(TypeFlags::StructuredType)
             && t.object_flags_lazy().intersects(ObjectFlags::MembersResolved)
+            && !self.are_members_perhaps_in_progress(t)
         {
             return t.as_structured_type().index_infos();
         }
@@ -3583,9 +3626,64 @@ impl Checker {
             return r;
         }
         if t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
+            self.note_members_in_progress(t);
             return t.as_structured_type();
         }
         self.resolve_structured_type_members_worker(t)
+    }
+
+    /// Whether the members of some type are being resolved. Never with Go's history, where nobody has to know.
+    #[inline]
+    pub(crate) fn has_members_in_progress(&self) -> bool {
+        !self.members_in_progress_since.is_empty()
+    }
+
+    /// Whether `t` can be one of the types whose members are being resolved. False for most others.
+    #[inline]
+    pub(crate) fn are_members_perhaps_in_progress(&self, t: P<Type>) -> bool {
+        self.members_in_progress_bits & get_bit(t) != 0
+    }
+
+    /// The members of `t` are asked for. Notes it if they are being resolved.
+    #[inline]
+    pub(crate) fn note_members_in_progress(&mut self, t: P<Type>) {
+        if self.are_members_perhaps_in_progress(t) {
+            self.note_members_in_progress_worker(t);
+        }
+    }
+
+    #[inline(never)]
+    fn note_members_in_progress_worker(&mut self, t: P<Type>) {
+        let since = self.members_in_progress_since.iter().map(|open| open.0);
+        let open = std::iter::zip(self.members_in_progress.iter().copied(), since);
+        if let Some((_, since)) = open.into_iter().find(|&(open, _)| open == t)
+            && !self.is_known_only_to_its_instance(t, since)
+        {
+            self.note_unfinished_type_since(t, since, "a type's members");
+        }
+    }
+
+    /// Notes that the members of `t` begin to be resolved.
+    pub(crate) fn begin_members_resolving(&mut self, t: P<Type>) {
+        self.members_resolving += 1;
+        self.members_in_progress.push(t);
+        if self.left_out.is_canonical() {
+            let serial = self.begin_unfinished();
+            self.members_in_progress_since.push((serial, self.members_in_progress_bits));
+            self.members_in_progress_bits |= get_bit(t);
+        }
+    }
+
+    /// The same for an answer about `t` that is kept for good, but is neither a declaration's type nor a list of members.
+    /// Only the variances that are being measured need one about a type that was made to measure them.
+    #[inline(never)]
+    pub(crate) fn note_answer_from_members(&mut self, t: P<Type>) {
+        if self.are_members_perhaps_in_progress(t)
+            && self.members_in_progress.contains(&t)
+            && !self.is_made_for_variances(t)
+        {
+            self.for_kept_answer(|c| c.note_members_in_progress(t));
+        }
     }
 
     #[cfg_attr(feature = "site-counts", track_caller)]
@@ -3593,8 +3691,10 @@ impl Checker {
     fn resolve_structured_type_members_worker(&mut self, t: P<Type>) -> &'static StructuredType {
         if !t.object_flags_lazy().intersects(ObjectFlags::MembersResolved) {
             self.note_layout_part_resolution(t);
-            self.members_resolving += 1;
-            self.members_in_progress.push(t);
+            if self.is_mapped_type_open(t) {
+                self.note_members_in_progress(t);
+            }
+            self.begin_members_resolving(t);
             if t.flags().intersects(TypeFlags::Object) {
                 if t.object_flags()
                     .intersects(ObjectFlags::ClassOrInterface | ObjectFlags::Reference)
@@ -3616,7 +3716,6 @@ impl Checker {
             } else {
                 panic!("Unhandled case in resolveStructuredTypeMembers");
             }
-            self.members_in_progress.pop();
             self.end_members_resolving();
         }
         t.as_structured_type()
@@ -4548,4 +4647,10 @@ impl Checker {
 pub(crate) struct ResolvedPropertySource {
     pub(crate) t: P<Type>,
     pub(crate) epoch: u32,
+}
+
+/// The bit for `t` in `Checker::members_in_progress_bits`.
+#[inline]
+fn get_bit(t: P<Type>) -> u64 {
+    1 << (t.id().0 & 63)
 }

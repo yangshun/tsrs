@@ -4,6 +4,7 @@
 )]
 
 use crate::steadymemo::SteadyKind;
+use crate::typeonly::Generic;
 use crate::*;
 use tsrs_ast as ast;
 use tsrs_ast::*;
@@ -253,18 +254,22 @@ impl Checker {
         if instantiation.is_none() {
             let too_complex_before = self.too_complex_reports;
             let min_type_argument_count = Self::get_min_type_argument_count(type_parameters);
-            let filled = self.fill_missing_type_arguments(
-                type_arguments,
-                type_parameters,
-                min_type_argument_count,
-                ast::is_in_js_file(symbol.value_declaration()),
-            );
-            let filled = match filled {
-                std::borrow::Cow::Borrowed(args) => alloc_slice(args),
-                std::borrow::Cow::Owned(args) => alloc_vec(args),
-            };
+            let filled = self.for_answer_from_members(|c| {
+                let filled = c.fill_missing_type_arguments(
+                    type_arguments,
+                    type_parameters,
+                    min_type_argument_count,
+                    ast::is_in_js_file(symbol.value_declaration()),
+                );
+                match filled {
+                    std::borrow::Cow::Borrowed(args) => alloc_slice(args),
+                    std::borrow::Cow::Owned(args) => alloc_vec(args),
+                }
+            });
             let mapper = new_type_mapper(type_parameters, filled);
-            let result = self.instantiate_type_with_alias(t, Some(mapper), alias);
+            let result = self.for_instance(Generic::Alias(symbol), key, mapper, |c| {
+                c.instantiate_type_with_alias(t, Some(mapper), alias)
+            });
             // tsrs-only: not cached when the instantiation reported TS2590 (`too_complex_since`).
             if !self.too_complex_since(too_complex_before) {
                 let previous = links.instantiations.set(key, result);
@@ -691,9 +696,15 @@ impl Checker {
 
     // checker.go:24382
     pub(crate) fn get_enum_member_value(&mut self, node: P<Node>) -> evaluator::Result {
-        self.compute_enum_member_values(node.parent().unwrap());
+        let declaration = node.parent().unwrap();
+        self.compute_enum_member_values(declaration);
         if self.early_marked != 0 {
             self.flow_memo.taint(0); // maybe of an enum whose values are being computed
+            if let Some(&(_, since)) =
+                self.shared_track.open_enums.iter().find(|(open, _)| *open == declaration)
+            {
+                self.note_unfinished_since(Some(declaration), since, "an enum");
+            }
         }
         self.enum_member_links.get(node).value.get()
     }
@@ -728,6 +739,8 @@ impl Checker {
         if !node_links.flags.get().intersects(NodeCheckFlags::EnumValuesComputed) {
             node_links.flags.set(node_links.flags.get() | NodeCheckFlags::EnumValuesComputed);
             self.early_marked += 1;
+            let serial = self.begin_unfinished();
+            self.shared_track.open_enums.push((node, serial));
             let mut auto_value: Option<Number> = Some(Number(0.0));
             let mut previous: Option<P<Node>> = None;
             for &member in node.members() {
@@ -741,6 +754,7 @@ impl Checker {
                 }
                 previous = Some(member);
             }
+            self.shared_track.open_enums.pop();
             self.early_marked -= 1;
         }
     }
@@ -1018,7 +1032,7 @@ impl Checker {
             // The expression is processed as an identifier expression (section 4.3)
             // or property access expression(section 4.10),
             // the widened type(section 3.9) of which becomes the result.
-            let t = self.check_expression_with_type_arguments(node);
+            let t = self.for_kept_answer(|c| c.check_expression_with_type_arguments(node));
             let widened = self.get_widened_type(t);
             let t = self.get_regular_type_of_literal_type(widened);
             self.remember_type(&links.resolved_type, t);
@@ -1667,7 +1681,8 @@ impl Checker {
         if let Some(&cached) = self.cached_types.get(&key) {
             return cached;
         }
-        let result = self.instantiate_type(t, Some(self.permissive_mapper));
+        let mapper = Some(self.permissive_mapper);
+        let result = self.for_answer_from_members(|c| c.instantiate_type(t, mapper));
         self.cache_type(key, result);
         result
     }
@@ -1681,7 +1696,8 @@ impl Checker {
         if let Some(&cached) = self.cached_types.get(&key) {
             return cached;
         }
-        let result = self.instantiate_type(t, Some(self.restrictive_mapper));
+        let mapper = Some(self.restrictive_mapper);
+        let result = self.for_answer_from_members(|c| c.instantiate_type(t, mapper));
         self.cache_type(key, result);
         // We set the following so we don't attempt to set the restrictive instance of a restrictive instance
         // which is redundant - we'll produce new type identities, but all type params have already been mapped.
@@ -1736,7 +1752,8 @@ impl Checker {
             let true_type_node =
                 d.root.get().unwrap().node.get().unwrap().as_conditional_type_node().true_type;
             let true_type = self.get_type_from_type_node(true_type_node);
-            let true_type = self.instantiate_type(true_type, d.mapper.get());
+            let mapper = d.mapper.get();
+            let true_type = self.for_answer_from_members(|c| c.instantiate_type(true_type, mapper));
             self.replace_cached_type(&d.resolved_true_type, true_type);
         }
         d.resolved_true_type.get().unwrap()
@@ -1749,7 +1766,9 @@ impl Checker {
             let false_type_node =
                 d.root.get().unwrap().node.get().unwrap().as_conditional_type_node().false_type;
             let false_type = self.get_type_from_type_node(false_type_node);
-            let false_type = self.instantiate_type(false_type, d.mapper.get());
+            let mapper = d.mapper.get();
+            let false_type =
+                self.for_answer_from_members(|c| c.instantiate_type(false_type, mapper));
             self.replace_cached_type(&d.resolved_false_type, false_type);
         }
         d.resolved_false_type.get().unwrap()
@@ -1763,7 +1782,9 @@ impl Checker {
                 let true_type_node =
                     d.root.get().unwrap().node.get().unwrap().as_conditional_type_node().true_type;
                 let true_type = self.get_type_from_type_node(true_type_node);
-                let true_type = self.instantiate_type(true_type, d.combined_mapper.get());
+                let mapper = d.combined_mapper.get();
+                let true_type =
+                    self.for_answer_from_members(|c| c.instantiate_type(true_type, mapper));
                 self.replace_cached_type(&d.resolved_inferred_true_type, true_type);
             } else {
                 let true_type = self.get_true_type_from_conditional_type(t);

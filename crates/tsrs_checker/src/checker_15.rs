@@ -1140,12 +1140,10 @@ impl Checker {
         if symbol.check_flags().intersects(CheckFlags::Mapped) {
             let links = self.value_symbol_links.get(symbol);
             return links.resolved_type.get().is_none()
-                && self
-                    .find_resolution_cycle_start_index(
-                        TypeSystemEntity::Symbol(symbol),
-                        TypeSystemPropertyName::Type,
-                    )
-                    .is_some();
+                && self.is_being_resolved(
+                    TypeSystemEntity::Symbol(symbol),
+                    TypeSystemPropertyName::Type,
+                );
         }
         false
     }

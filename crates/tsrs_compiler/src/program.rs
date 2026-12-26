@@ -10,6 +10,7 @@ use tsrs_ast::{
     NodeFactory, SourceFile, SourceFileMetaData, compare_diagnostics, equal_diagnostics,
     equal_diagnostics_no_related_info, new_compiler_diagnostic, new_diagnostic,
 };
+use tsrs_checker::statementgraph::StatementGraph;
 use tsrs_core::context::ContextError;
 use tsrs_core::tspath::{self, ComparePathsOptions, Path};
 use tsrs_core::{
@@ -23,7 +24,7 @@ use tsrs_module::{
 };
 use tsrs_tsoptions::{self as tsoptions, ParsedCommandLine, outputpaths};
 
-use crate::checkerpool::CheckerPoolImpl;
+use crate::checkerpool::{CheckerPoolImpl, Pass};
 use crate::emitter::source_file_may_be_emitted;
 use crate::file_include::{self, FileIncludeReason};
 use crate::fileloader::str_slice;
@@ -296,8 +297,14 @@ pub struct Program {
     // tsrs-only: the import graph those slots are computed from (`checkerpool::get_import_adjacency`), which a program
     // made by `reuse_program` takes over: it has the same files at the same indices with the same imports.
     pub tsgo_import_adjacency: OnceLock<Arc<[Vec<usize>]>>,
-    // tsrs-only: `checkerpool::import_circles`, built on first use.
+    // tsrs-only: `checkerpool::ImportGraph` and `checkerpool::import_circles`, built on first use.
+    pub(crate) import_graph: OnceLock<crate::checkerpool::ImportGraph>,
     pub(crate) import_circles: OnceLock<FxHashMap<P<SourceFile>, P<SourceFile>>>,
+    // tsrs-only: `statementgraph`, each built for the first question about a statement in it: that of the files that are
+    // in an import circle with others, and one for each other file.
+    pub(crate) statement_graph: OnceLock<StatementGraph>,
+    pub(crate) own_statement_graphs:
+        OnceLock<FxHashMap<P<SourceFile>, Box<OnceLock<StatementGraph>>>>,
     // tsrs-only: `checkerpool::files_seen_by_importers`, built on first use.
     pub(crate) files_seen_by_importers: OnceLock<FxHashMap<P<SourceFile>, usize>>,
     // tsrs-only: `ProgramOptions::checker_recycling`.
@@ -334,6 +341,11 @@ impl std::ops::Deref for Program {
 }
 
 impl Program {
+    /// tsrs-only: `checkerpool::ImportGraph`.
+    pub(crate) fn import_graph(&self) -> &crate::checkerpool::ImportGraph {
+        self.import_graph.get_or_init(|| crate::checkerpool::ImportGraph::new(self))
+    }
+
     /// tsrs-only: `checkerpool::import_circles`.
     pub(crate) fn import_circles(&self) -> &FxHashMap<P<SourceFile>, P<SourceFile>> {
         self.import_circles.get_or_init(|| crate::checkerpool::import_circles(self))
@@ -659,7 +671,10 @@ pub fn new_program(ctx: &Context, opts: ProgramOptions) -> Result<&'static Progr
         leaf_referred: OnceLock::new(),
         tsgo_check_slots: OnceLock::new(),
         tsgo_import_adjacency: OnceLock::new(),
+        import_graph: OnceLock::new(),
         import_circles: OnceLock::new(),
+        statement_graph: OnceLock::new(),
+        own_statement_graphs: OnceLock::new(),
         files_seen_by_importers: OnceLock::new(),
         checker_recycling: opts.checker_recycling,
         canonical_diagnostics: opts.canonical_diagnostics,
@@ -947,7 +962,10 @@ impl Program {
             leaf_referred: OnceLock::new(),
             tsgo_check_slots: OnceLock::new(),
             tsgo_import_adjacency: OnceLock::new(),
+            import_graph: OnceLock::new(),
             import_circles: OnceLock::new(),
+            statement_graph: OnceLock::new(),
+            own_statement_graphs: OnceLock::new(),
             files_seen_by_importers: OnceLock::new(),
             checker_recycling: false,
             canonical_diagnostics: self.canonical_diagnostics,
@@ -1544,16 +1562,19 @@ impl Program {
         source_files: &[P<SourceFile>],
         collect: &(impl Fn(&Context, &mut Checker, P<SourceFile>) -> Vec<P<Diagnostic>> + Sync),
     ) -> Vec<Vec<P<Diagnostic>>> {
-        self.collect_checker_diagnostics_from_files_ex(ctx, source_files, false, collect)
+        let pass = Pass::Later;
+        self.collect_checker_diagnostics_from_files_ex(ctx, source_files, pass, &|ctx, c, file| {
+            Some(collect(ctx, c, file))
+        })
     }
 
-    // `allow_steal`: files may move between checkers while they are checked (checkerPool::for_each_checker_group_do_ex).
+    // `collect` returns None if a replacement of the checker has to do the file (`Pass`).
     fn collect_checker_diagnostics_from_files_ex<T: Default + Send>(
         &'static self,
         ctx: &Context,
         source_files: &[P<SourceFile>],
-        allow_steal: bool,
-        collect: &(impl Fn(&Context, &mut Checker, P<SourceFile>) -> T + Sync),
+        pass: Pass,
+        collect: &(impl Fn(&Context, &mut Checker, P<SourceFile>) -> Option<T> + Sync),
     ) -> Vec<T> {
         let diagnostics: Vec<Mutex<T>> =
             source_files.iter().map(|_| Mutex::new(T::default())).collect();
@@ -1562,10 +1583,12 @@ impl Program {
                 ctx,
                 source_files,
                 self.single_threaded(),
-                allow_steal,
-                allow_steal.then_some(ctx),
+                pass,
                 |c, file_index, file| {
-                    *diagnostics[file_index].lock().unwrap() = collect(ctx, c, file);
+                    let result = collect(ctx, c, file);
+                    let is_done = result.is_some();
+                    *diagnostics[file_index].lock().unwrap() = result.unwrap_or_default();
+                    is_done
                 },
             );
         } else {
@@ -1577,7 +1600,7 @@ impl Program {
                 if ctx.is_canceled() {
                     return;
                 }
-                *diagnostics[i].lock().unwrap() = collect(ctx, &mut c, file);
+                *diagnostics[i].lock().unwrap() = collect(ctx, &mut c, file).unwrap_or_default();
                 drop(c);
             };
             if self.single_threaded() {
@@ -3135,14 +3158,20 @@ impl Program {
                 && let Some(pool) = pool
             {
                 let raw = self.raw_bind_and_check_diagnostics(ctx, c, file, incremental);
+                if c.must_be_replaced() {
+                    return None;
+                }
                 pool.note_collected(file);
-                return (raw.is_some(), raw.unwrap_or_default());
+                return Some((raw.is_some(), raw.unwrap_or_default()));
             }
             let diagnostics = if incremental {
                 self.get_bind_and_check_diagnostics_with_checker(ctx, c, file, true)
             } else {
                 self.get_semantic_diagnostics_with_checker(ctx, c, file)
             };
+            if c.must_be_replaced() {
+                return None;
+            }
             if leaf {
                 if !incremental {
                     crate::fileregions::free(self, file);
@@ -3159,10 +3188,11 @@ impl Program {
                     debug_assert_eq!(self.get_include_processor_diagnostics(file), []);
                 }
             }
-            (false, diagnostics)
+            Some((false, diagnostics))
         };
+        let pass = if incremental { Pass::Check } else { Pass::CheckAnywhere };
         let mut results =
-            self.collect_checker_diagnostics_from_files_ex(ctx, files, !incremental, &collect);
+            self.collect_checker_diagnostics_from_files_ex(ctx, files, pass, &collect);
         if results.iter().any(|(raw, _)| *raw)
             && let Some(pool) = pool
         {

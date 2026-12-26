@@ -28,16 +28,15 @@
 //!   the anchoring declarations, `createTypeReference`, literal types and `getUnionType`, all of which intern. It
 //!   ends at the same object its own computation would have ended at, since that computation would have built the
 //!   same interned types; shadow mode checks exactly that.
-//! - **The files that import each other with the declaration's.** What Go finds for a variable at a loop depends on where
-//!   it is asked for first (typeonly.rs), so a checker must ask for what a computation asks for no later than the
-//!   computation would have. While one of these files is being checked their declarations are not imported: the first
-//!   `return` of a function infers the return type, as in Go. What was imported before is computed before the first
-//!   statement (`check_later`).
+//! - **When it matters who asks first.** What Go finds for a variable at a loop depends on where it is asked for first, and
+//!   so do the types in a circle of declarations. A declaration that can lead there is not imported
+//!   (`must_be_computed_here`, typeonly.rs). What was imported before and leads to a loop in a file is computed before the
+//!   first statement of that file (`check_later`).
 //! - **Not copied:** everything else the computation would have done in this checker: the types of the declarations
 //!   and expressions it went through, node links, relation and instantiation cache entries, the intermediate types.
 //!   They are computed again if and when this checker needs them, later than in a sequential history, so this
 //!   checker's creation order is no longer one that a single sequential checker could have had. Type ids reach
-//!   output in two places (the note's section on exactness); the gates measure whether that changes any output.
+//!   output in three places (the note's section on exactness); the gates measure whether that changes any output.
 //!
 //! A one-shot `--fast` compilation imports unless `TSRS_SHARED_RESULTS=0`; `=1` imports in any program, `=shadow`
 //! computes every time and, when the store had the declaration before the computation started, builds the description
@@ -106,15 +105,22 @@ pub struct Track {
     /// Which flow memo taint sources fired (bits below).
     pub(crate) events: u16,
     /// The symbols whose members with computed names are being bound: their tables lack those members.
-    pub(crate) open_member_tables: Vec<P<Symbol>>,
-    /// The call nodes whose signatures are being resolved, innermost last (sharing on or in shadow mode).
-    pub(crate) resolving_calls: Vec<P<Node>>,
+    pub(crate) open_member_tables: Vec<(P<Symbol>, u32)>,
+    /// The classes and interfaces whose signatures and index signatures are being resolved (`resolve_declared_members`).
+    pub(crate) open_declared_members: Vec<(P<Type>, u32)>,
+    /// The enum declarations whose values are being computed, and since when.
+    pub(crate) open_enums: Vec<(P<Node>, u32)>,
+    /// The switch statements of which it is being found out whether they are exhaustive, each with its serial.
+    pub(crate) open_switches: Vec<(P<Node>, u32)>,
+    /// The call nodes whose signatures are being resolved, innermost last (canonical history).
+    pub(crate) resolving_calls: Vec<(P<Node>, u32)>,
     /// The lowest `resolving_calls` index re-entered (`usize::MAX`: none).
     pub(crate) reentry_min: usize,
     /// The oldest flow loop stack serial whose in-process types were read (`u32::MAX`: none).
     pub(crate) loop_serial: u32,
-    /// Whether this checker found a declaration circular or ran into a limit. Caches can then hold an `any` or a type cut
-    /// short that a computation without the circle or the limit would not have, so it publishes nothing more.
+    /// Whether this checker found a declaration circular, or made something from the unfinished type of a variable at a
+    /// loop, or ran into a limit. Caches can then hold an `any`, a part of a type, or a type cut short that another
+    /// checker would not have, so it publishes nothing more.
     spoiled: bool,
     /// The diagnostics this checker added to a later file than the one it was checking (sharing on;
     /// `Checker::add_diagnostic_while_sharing`).
@@ -130,6 +136,9 @@ impl Track {
         Box::new(Self {
             events: 0,
             open_member_tables: Vec::new(),
+            open_declared_members: Vec::new(),
+            open_enums: Vec::new(),
+            open_switches: Vec::new(),
             resolving_calls: Vec::new(),
             reentry_min: usize::MAX,
             loop_serial: u32::MAX,
@@ -272,7 +281,7 @@ const HISTORY_FLOW_DEPTH: u16 = 8;
 pub const HALF_BUILT_TABLE: u16 = 256;
 /// Too deep or too many instantiations (TS2589, TS5114, TS5115), too complex or too deep a comparison (TS2859, TS2321), too
 /// large a union (TS2590) or too deep a flow analysis (TS2563): which computation reports it depends on what was cached.
-const LIMIT_ERRORS: [i32; 7] = [2321, 2563, 2589, 2590, 2859, 5114, 5115];
+const LIMIT_ERRORS: [i32; 9] = [2321, 2563, 2589, 2590, 2799, 2800, 2859, 5114, 5115];
 const HISTORY_FLOW_LIMITS: u16 = 8 | 32;
 
 static IMPORTED: AtomicU64 = AtomicU64::new(0);
@@ -495,7 +504,7 @@ impl Checker {
         let found = store().get(key);
         if self.shared_results == SharedResultsMode::On
             && let Some(Entry::Desc(desc)) = &found
-            && !self.is_asked_from_its_circle(decl_file)
+            && !self.must_be_computed_here(decl_file, declaration)
             && !self.shared_results_resolving(symbol)
         {
             if let Some(t) = self.shared_results_build(desc) {
@@ -538,7 +547,7 @@ impl Checker {
         let found = store().get(key);
         if self.shared_results == SharedResultsMode::On
             && let Some(Entry::Desc(desc)) = &found
-            && !self.is_asked_from_its_circle(decl_file)
+            && !self.must_be_computed_here(decl_file, declaration)
         {
             if let Some(t) = self.shared_results_build(desc) {
                 count(&FN_IMPORTED);
@@ -728,9 +737,10 @@ impl Checker {
         added
     }
 
-    /// A declaration depends on itself (`popTypeResolution` is false).
+    /// Notes that a declaration depends on itself (`popTypeResolution` is false), or that something was made from the
+    /// unfinished type of a variable at a loop.
     #[cold]
-    pub(crate) fn shared_results_note_circle(&mut self) {
+    pub(crate) fn publish_nothing_more(&mut self) {
         self.shared_track.spoiled = true;
     }
 
@@ -754,14 +764,25 @@ impl Checker {
         std::mem::take(&mut self.shared_track.cross_file)
     }
 
-    /// `getResolvedSignature` starts resolving `node` (sharing on or in shadow mode).
+    /// How many such reports there are.
+    pub(crate) fn cross_file_diagnostic_count(&self) -> usize {
+        self.shared_track.cross_file.len()
+    }
+
+    /// Drops those after the first `count`.
+    pub(crate) fn drop_cross_file_diagnostics_after(&mut self, count: usize) {
+        self.shared_track.cross_file.truncate(count);
+    }
+
+    /// `getResolvedSignature` starts resolving `node` (canonical history).
     #[inline(never)]
-    pub(crate) fn shared_results_call_enter(&mut self, node: P<Node>) {
-        self.shared_track.resolving_calls.push(node);
+    pub(crate) fn enter_resolving_call(&mut self, node: P<Node>) {
+        let serial = self.flow_memo.next_serial();
+        self.shared_track.resolving_calls.push((node, serial));
     }
 
     #[inline(never)]
-    pub(crate) fn shared_results_call_exit(&mut self) {
+    pub(crate) fn exit_resolving_call(&mut self) {
         self.shared_track.resolving_calls.pop();
     }
 
@@ -777,7 +798,7 @@ impl Checker {
         if self.shared_results != SharedResultsMode::Off {
             let track = &mut *self.shared_track;
             let at = std::iter::successors(Some(node), |n| n.parent())
-                .find_map(|n| track.resolving_calls.iter().rposition(|&call| call == n));
+                .find_map(|n| track.resolving_calls.iter().rposition(|&(call, _)| call == n));
             track.reentry_min = track.reentry_min.min(at.unwrap_or(0));
         }
     }

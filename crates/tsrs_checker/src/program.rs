@@ -86,7 +86,7 @@ pub trait Program: Send + Sync {
     }
 
     /// Not in Go: the first file of the import circle that `file` is in: two files are in one if each can refer to what
-    /// the other declares (`Checker::is_asked_from_its_circle`). `file` itself if there is no other in its circle.
+    /// the other declares (`Checker::must_be_computed_here`). `file` itself if there is no other in its circle.
     fn import_circle(&self, _file: P<SourceFile>) -> P<SourceFile> {
         self.source_files()[0]
     }
@@ -95,6 +95,30 @@ pub trait Program: Send + Sync {
     /// (thrownaway.rs). False if the program does not say.
     fn is_before_and_cannot_see(&self, _file: P<SourceFile>, _other: P<SourceFile>) -> bool {
         false
+    }
+
+    /// Not in Go: which statements of files that import each other can depend on each other. `None` if the program does not
+    /// say: any of them can.
+    fn statement_graph(&self) -> Option<&crate::statementgraph::StatementGraph> {
+        None
+    }
+
+    /// Not in Go: the same for `file`, which can be one that is not in an import circle with others.
+    fn statement_graph_of(
+        &self,
+        _file: P<SourceFile>,
+    ) -> Option<&crate::statementgraph::StatementGraph> {
+        None
+    }
+
+    /// Not in Go: the files that `file` imports.
+    fn imported_files(&self, _file: P<SourceFile>) -> Vec<P<SourceFile>> {
+        Vec::new()
+    }
+
+    /// Not in Go: the files that declare something in the global scope or add to another module.
+    fn files_visible_without_import(&self) -> Vec<P<SourceFile>> {
+        Vec::new()
     }
 
     /// Not in Go: whether nothing will ask this program's checkers for suggestion diagnostics (the CLI).

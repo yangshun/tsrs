@@ -795,9 +795,9 @@ pub struct SourceFileLinks {
     pub(crate) external_helpers_module: Cell<Option<P<Symbol>>>,
     pub(crate) requested_external_emit_helpers: Cell<ExternalEmitHelpers>,
     pub(crate) deferred_nodes: RefCell<OrderedSet<P<Node>>>,
-    /// tsrs-only: what is to be evaluated in full before a file of this one's import circle is checked, if this is the first
-    /// file of the circle (typeonly.rs, `check_later`).
-    pub(crate) postponed: RefCell<Vec<P<Node>>>,
+    /// tsrs-only: whether this checker has found something in the file that may depend on what it has left out, so that
+    /// a fresh one has to check it (typeonly.rs).
+    pub(crate) must_be_first: Cell<bool>,
     pub(crate) identifier_check_nodes: RefCell<Vec<P<Node>>>,
     pub(crate) local_jsx_namespace: Cell<&'static str>,
     pub(crate) local_jsx_fragment_namespace: Cell<&'static str>,
@@ -3750,9 +3750,6 @@ impl crate::links::LinkCopy for SourceFileLinks {
             self.deferred_nodes
                 .borrow_mut()
                 .clone_from(frozen.deferred_nodes.try_borrow_unguarded().unwrap());
-            self.postponed
-                .borrow_mut()
-                .clone_from(frozen.postponed.try_borrow_unguarded().unwrap());
             self.identifier_check_nodes
                 .borrow_mut()
                 .clone_from(frozen.identifier_check_nodes.try_borrow_unguarded().unwrap());

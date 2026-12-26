@@ -1,0 +1,4 @@
+box.ts(4,28): error TS2313: Type parameter 'A' has a circular constraint.
+box.ts(4,45): error TS2313: Type parameter 'B' has a circular constraint.
+box.ts(4,58): error TS2313: Type parameter 'C' has a circular constraint.
+box.ts(6,26): error TS2339: Property 'toString' does not exist on type 'C'.

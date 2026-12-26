@@ -27,7 +27,7 @@ effects), so it is on by default in one-shot `--fast` compilations (section 6.1)
   run on the prototype's branch) with the local result: all the same type.
 - Why it is not exact by construction: importing skips the computation's other effects in the importing checker
   (intermediate types, the types of the declarations it went through, cache entries), which are then created later
-  or never. Type ids reach the output in two places (section 4), so a creation order that no sequential checker could
+  or never. Type ids reach the output in three places (section 4), so a creation order that no sequential checker could
   have had can in principle change a union's order or a recursion cutoff. Nothing in the gates hit that; nothing
   rules it out either. The fast preset already accepts the milder version of this (fewer types created, in the same
   order); this goes further.
@@ -65,7 +65,7 @@ open flow frames. The prototype wraps the computation in a transparent flow fram
 | a `flowTypeCache` read | flow memo | `FLAG_TYPE_CACHE` from the frame | unclean |
 | a circular or in-progress type resolution | `pushTypeResolution` | `resolution_cycles` counter | unclean |
 | a diagnostic, or TS2590 | `add_diagnostic`, the too-complex report | counters | unclean (the importer would not report it) |
-| a circular declaration found earlier, or a limit reached (TS2589, TS2590, TS2859 and the like) | `popTypeResolution`, `add_diagnostic` | `Track::spoiled` | this checker publishes nothing more: its caches can have an `any` or a type cut short that passes the tests above |
+| a circular declaration found earlier, an answer that is kept and was made from something unfinished (the list in `notes/perf-type-only-evaluation.md`), or a limit reached (TS2589, TS2590, TS2859 and the like) | `popTypeResolution`, `note_first_question`, `note_answers_from_loop`, `add_diagnostic` | `Track::spoiled` | this checker publishes nothing more: its caches can have an `any`, a type cut short, or what a variable is at a loop that was asked for before the function around it, which passes the tests above |
 | a provisional answer of something in progress around the computation: an intersection tested for `never`, members or base types, enum values, a variance, an awaited type, a type predicate, a computed property name, the parent of a destructured variable | `has_provisional_state` | a taint of the flow memo, or the event bit `HALF_BUILT_TABLE` for a member table that still lacks its computed names | unclean if the work began before the computation. An importer needs no rule: a checker that began with the declaration and came back to it through the same table found a circle and published nothing (testdata/shared-results-unfinished) |
 | a cached type replaced during the computation | `note_replaced` | `members_reset_epoch` | unclean |
 | an emptiness answer for an object type whose members were not resolved yet | `isEmptyAnonymousObjectType` | event bit | accepted; shadow mode checks it |
@@ -97,23 +97,28 @@ through (they are computed, or imported, when the importer needs them), node and
 resolved signatures of its calls, relation, instantiation and flow caches, intermediate types, instantiation counts.
 The store is keyed by (program, declaration), one program at a time (`join`).
 
-**While a file is checked, no declaration of its import circle is imported** (since 2026-12-25): of the file itself and of the
-files that import each other with it. What Go finds for a variable at a loop depends on which question came first, and stays;
-`notes/perf-type-only-evaluation.md` has an example. The first `return` of a function makes Go infer the return type, so the
-returned expressions ask before the loops after that `return` are checked. A checker that had the return type from another
-one asked at the loop first, and reported errors that tsgo does not have, in ordinary code: 120 in a generated file with 120
-such functions, in every run with 2 or more checkers. Now a declaration of the circle is computed, and one that was imported
-before is computed before the first of these files is checked (`check_later`). For the declarations of the file itself this
-costs nothing that can be measured: its checker evaluates the same initializers and returned expressions anyway.
-`testdata/regressions/shared-results-loop-order` has a function, an arrow function, a method and a getter.
+**A declaration is not imported where it matters when it is computed** (`Checker::must_be_computed_here`, the rule of
+the arguments in `notes/perf-type-only-evaluation.md`): if its statement can lead to a loop in the file that is being
+checked, or if its file is checked later. (A statement that can lead back to itself does not matter here, as a checker
+that finds a circle publishes nothing more. With that condition vscode took half as many types from other checkers.)
+What Go finds for a variable at a loop depends on which question came first, and stays. The first `return` of a function
+makes Go infer the return type, so the returned expressions ask before the loops after that `return` are checked. A
+checker that had the return type from another one asked at the loop first, and reported errors that tsgo does not have,
+in ordinary code: 120 in a generated file with 120 such functions, in every run with 2 or more checkers. Now such a
+declaration is computed, and one that was imported before and leads to a loop is computed before the file with the loop
+is checked (`check_later`). For the declarations of the file itself this costs nothing that can be measured: its checker
+evaluates the same initializers and returned expressions anyway. `testdata/regressions/shared-results-loop-order` has a
+function, an arrow function, a method and a getter.
 
 ## 4. Type ids and creation order
 
-A type's id is the checker's creation counter (`type_count`, checker_12.rs). Ids reach the output in two places:
+A type's id is the checker's creation counter (`type_count`, checker_12.rs). Ids reach the output in three places:
 
 - `compare_types` (utilities.rs), which orders union members: by flags, by names, by type-specific data, and by id
   only when all of those tie;
-- `is_deeply_nested_type` (relater_1.rs), whose recursion cutoff counts only types with increasing ids.
+- `is_deeply_nested_type` (relater_1.rs), whose recursion cutoff counts only types with increasing ids;
+- `repeats_in_base_constraint_walk` (checker_13.rs), which ends a walk through base constraints at a type with the same
+  identity as an earlier one and no lower id, once the walk is 10 levels deep.
 
 An import creates, at the moment the computation would have run, the result's types that do not exist yet in the
 importer, in description post order. The local computation would have created the same result types (interning)

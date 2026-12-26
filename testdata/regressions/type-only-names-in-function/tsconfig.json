@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": []
+  },
+  "files": ["target.ts", "parameter.ts", "return.ts", "key-uses.ts", "count-uses.ts", "many.ts"]
+}

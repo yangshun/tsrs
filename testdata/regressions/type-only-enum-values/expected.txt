@@ -1,0 +1,1 @@
+values.ts(4,43): error TS1061: Enum member must have initializer.

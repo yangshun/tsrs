@@ -48,56 +48,79 @@ impl Checker {
         else {
             return false;
         };
+        self.is_checked_before(file, checking) && self.is_made_of_types_unseen_by(file, mapper)
+    }
+
+    /// Whether a checker of tsgo that checks both files checks `file` first.
+    pub(crate) fn is_checked_before(&self, file: P<SourceFile>, other: P<SourceFile>) -> bool {
         let position = |file| self.program.diagnostics_slot(file).map(|(position, _)| position);
-        position(file).zip(position(checking)).is_some_and(|(file, checking)| file < checking)
-            && self.is_made_of_types_unseen_by(file, mapper)
+        position(file).zip(position(other)).is_some_and(|(file, other)| file < other)
     }
 
     fn is_made_of_types_unseen_by(&self, file: P<SourceFile>, mapper: P<TypeMapper>) -> bool {
-        let mut types: Vec<P<Type>> = Vec::new();
-        let mut mappers = vec![mapper];
-        while let Some(mapper) = mappers.pop() {
-            match mapper.data() {
-                TypeMapperData::Simple { target, .. }
-                | TypeMapperData::ArrayToSingle { target, .. } => types.push(target),
-                TypeMapperData::Array { targets, .. } => types.extend_from_slice(targets),
-                TypeMapperData::Merged { m1, m2 } | TypeMapperData::Composite { m1, m2 } => {
-                    mappers.extend([m1, m2]);
-                }
-                TypeMapperData::Deferred { .. }
-                | TypeMapperData::Function { .. }
-                | TypeMapperData::Inference { .. } => {}
-            }
-        }
-        let is_unseen = |symbol: P<Symbol>| {
-            symbol.declarations().iter().any(|&declaration| {
-                ast::get_source_file_of_node(Some(declaration))
-                    .is_some_and(|other| self.program.is_before_and_cannot_see(file, other))
-            })
-        };
-        let mut next = 0;
-        while next < types.len().min(MAX_TYPES) {
-            let t = types[next];
-            next += 1;
-            let alias = t.alias();
-            if t.symbol().is_some_and(is_unseen)
-                || alias.and_then(|alias| alias.symbol()).is_some_and(is_unseen)
-            {
-                return true;
-            }
-            if let Some(alias) = alias {
-                types.extend_from_slice(alias.type_arguments());
-            }
-            if t.flags().intersects(TypeFlags::UnionOrIntersection) {
-                types.extend_from_slice(t.types());
-            } else if t.flags().intersects(TypeFlags::Index) {
-                types.extend(t.as_index_type().target());
-            } else if t.flags().intersects(TypeFlags::IndexedAccess) {
-                let access = t.as_indexed_access_type();
-                types.extend(access.object_type());
-                types.extend(access.index_type.get());
-            }
-        }
-        false
+        let symbols = get_symbols_in(get_types_of_mapper(mapper));
+        symbols.into_iter().any(|symbol| self.is_unseen_by(file, symbol))
     }
+
+    /// Whether `file` comes before a declaration of `symbol` and cannot refer to it.
+    pub(crate) fn is_unseen_by(&self, file: P<SourceFile>, symbol: P<Symbol>) -> bool {
+        symbol.declarations().iter().any(|&declaration| {
+            ast::get_source_file_of_node(Some(declaration))
+                .is_some_and(|other| self.program.is_before_and_cannot_see(file, other))
+        })
+    }
+}
+
+/// The types that `mapper` replaces others with.
+pub fn get_types_of_mapper(mapper: P<TypeMapper>) -> Vec<P<Type>> {
+    let mut types = Vec::new();
+    let mut mappers = vec![mapper];
+    while let Some(mapper) = mappers.pop() {
+        match mapper.data() {
+            TypeMapperData::Simple { target, .. }
+            | TypeMapperData::ArrayToSingle { target, .. } => types.push(target),
+            TypeMapperData::Array { targets, .. } => types.extend_from_slice(targets),
+            TypeMapperData::Merged { m1, m2 } | TypeMapperData::Composite { m1, m2 } => {
+                mappers.extend([m1, m2]);
+            }
+            TypeMapperData::Deferred { .. }
+            | TypeMapperData::Function { .. }
+            | TypeMapperData::Inference { .. } => {}
+        }
+    }
+    types
+}
+
+/// The symbols of `types` and of the types that they are made of, as far as they are known already.
+pub fn get_symbols_in(types: Vec<P<Type>>) -> Vec<P<Symbol>> {
+    get_types_in(types)
+        .iter()
+        .flat_map(|t| [t.symbol(), t.alias().and_then(|alias| alias.symbol())])
+        .flatten()
+        .collect()
+}
+
+/// `types` and the types that they are made of, as far as they are known already.
+pub fn get_types_in(mut types: Vec<P<Type>>) -> Vec<P<Type>> {
+    let mut next = 0;
+    while next < types.len().min(MAX_TYPES) {
+        let t = types[next];
+        next += 1;
+        if let Some(alias) = t.alias() {
+            types.extend_from_slice(alias.type_arguments());
+        }
+        if t.flags().intersects(TypeFlags::UnionOrIntersection) {
+            types.extend_from_slice(t.types());
+        } else if t.flags().intersects(TypeFlags::Index) {
+            types.extend(t.as_index_type().target());
+        } else if t.flags().intersects(TypeFlags::IndexedAccess) {
+            let access = t.as_indexed_access_type();
+            types.extend(access.object_type());
+            types.extend(access.index_type.get());
+        } else if t.object_flags_lazy().intersects(ObjectFlags::Reference) {
+            types.extend(t.as_type_reference().resolved_type_arguments.get().into_iter().flatten());
+        }
+    }
+    types.truncate(MAX_TYPES);
+    types
 }

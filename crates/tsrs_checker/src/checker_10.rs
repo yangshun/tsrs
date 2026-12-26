@@ -591,6 +591,8 @@ impl Checker {
         if !d.declared_members_resolved.get() {
             self.member_tables_resolving += 1;
             let members = self.get_members_of_symbol(t.symbol().unwrap());
+            let serial = self.begin_unfinished();
+            self.shared_track.open_declared_members.push((t, serial));
             d.declared_members_resolved.set(true);
             d.declared_members.set(members);
             let call_symbol =
@@ -603,7 +605,14 @@ impl Checker {
             d.declared_construct_signatures.set(alloc_vec(construct_signatures));
             let index_infos = self.get_index_infos_of_symbol(t.symbol().unwrap());
             d.declared_index_infos.set(alloc_vec(index_infos));
+            self.shared_track.open_declared_members.pop();
             self.member_tables_resolving -= 1;
+        } else if self.member_tables_resolving != 0
+            && let Some(&(_, since)) =
+                self.shared_track.open_declared_members.iter().find(|(open, _)| *open == t)
+        {
+            let node = t.symbol().and_then(|symbol| symbol.declarations().first().copied());
+            self.note_unfinished_since(node, since, "declared members");
         }
         d
     }
@@ -2842,11 +2851,17 @@ impl Checker {
         if !self.lazy_members
             || t.object_flags_lazy() & (ObjectFlags::Mapped | ObjectFlags::MembersResolved)
                 != ObjectFlags::Mapped
-            || self.open_mapped_types.iter().any(|open| open.t == t)
+            || self.is_mapped_type_open(t)
         {
             return None;
         }
         self.get_lazy_mapped_table_worker(t)
+    }
+
+    /// Whether `with_mapped_type_open` is working on `t`.
+    #[inline]
+    pub(crate) fn is_mapped_type_open(&self, t: P<Type>) -> bool {
+        self.open_mapped_types.iter().any(|open| open.t == t)
     }
 
     /// Runs `work`, which is a part of resolving the members of the mapped type `t`: making its lazy table, or asking the
@@ -2856,15 +2871,13 @@ impl Checker {
     /// `resolve_mapped_type_members` gives it an empty member table. After `work` its members are again to be made, one by one
     /// or all.
     fn with_mapped_type_open<R>(&mut self, t: P<Type>, work: impl FnOnce(&mut Self) -> R) -> R {
-        self.members_resolving += 1;
-        self.members_in_progress.push(t);
+        self.begin_members_resolving(t);
         self.open_mapped_types.push(OpenMappedType { t, members_requested: false });
         let result = work(self);
         let members_requested = self.open_mapped_types.pop().unwrap().members_requested;
         if members_requested {
             t.object_flags.set(t.object_flags_lazy() & !ObjectFlags::MembersResolved);
         }
-        self.members_in_progress.pop();
         self.end_members_resolving();
         result
     }

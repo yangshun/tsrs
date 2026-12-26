@@ -428,22 +428,25 @@ What a property gets from such a union stays: `names: keyof Shape` read by the t
 read would give all the names of the point.
 
 A message can name the union that tsgo kept. With `type Uni = Base & { c: "a" } | {}`, `type Base = { c: typeof w }` and
-`const w = sel<Uni>({ type: 1 })`, tsgo says that something is not assignable to type 'Uni', and `--fast` to type '{}', as tsgo
-does if `Uni` is used before. A call that is checked twice because its variable is circular can have the error with both
-texts (seen with `TSRS_TYPE_ONLY=0` only). If only the stored form makes a call fail, `--fast` loses an error that tsgo
-prints: 29 of 6,000 generated programs of one circular shape, none of which compiles with tsgo.
+`const w = sel<Uni>({ type: 1 })`, tsgo says that something is not assignable to type 'Uni', and `--fast` to type '{}',
+as tsgo does if `Uni` is used before. A call that is checked twice because its variable is circular can have the error
+with both texts. In the same way a message has `undefined` where tsgo's has `never | undefined`. If only the stored form
+makes a call fail, `--fast` loses an error that tsgo prints: 29 of 6,000 generated programs of one circular shape, none
+of which compiles with tsgo.
 
 ## 8. Small programs that `--fast` gets wrong (not fixed)
 
 From reviews of the December 2026 performance work. tsgo prints the same for each with 1, 2 and 4 checkers, and default
-mode prints that too. All of them are as old as the lazy members and the shared results at 53c59aa, and none of the 17 bench
-projects whose output was compared has shown one.
+mode prints that too. All of them are as old as the lazy members, the shared results and the work stealing at 53c59aa,
+and none of the 17 bench projects whose output was compared has shown one.
 
 | program | tsgo | `--fast` | why |
 | --- | --- | --- | --- |
 | `type Id<T> = { [K in keyof T]: T[K] }; declare const m: Id<A>; interface A { k: "z"; [m.k]: 1 }` in a `.d.ts` file, and `Id<A>["z"]` | TS2339: `Id<A>` was resolved while `A` had no computed name yet | `z` exists | the lazy table reads `A` when it is asked |
 | `type U = Partial<C & { size: (x: number) => void }> & Pick<C & { size: void }, "size">`, where the type of `C["size"]` needs `U["size"]` | TS7022, TS7024, TS2502, then TS2345 and TS2339 at the use | the first three, then TS7006 | the property is asked for inside the circle, and what it gets there stays |
-| `interface A extends Id<B> { a: 1 }` and `interface B extends Id<A> { b: 1 }`, with `Id` in another file, both without `import` and `export` | TS2310 twice | with several checkers in some runs also TS2313 in the file of `Id` | tsgo throws that error away, as it has collected those of the file of `Id` by then. `--fast` does so too if that file cannot refer to `A` and `B` (`thrownaway.rs`), but everything in a script is global |
-| an interface with a member `x: typeof x`, where the type of `x` comes from an overloaded call that compares two instantiations of the interface | one overload | the other one in about 1 of 20 runs with 2 or 4 checkers | the variances are measured while the type of `x` is being computed, or before, depending on which file asks first |
 | `type Both = { a: {} } & { [K in keyof A]: K extends "a" ? { b: 1 } : Both["a"] }; interface A { a: 1; [k: number]: 1 }; const x: { b: 1 } = null! as Both["a"]` | TS2741: `Both["a"]` has no `b`, as listing the members comes back to it | nothing | the lazy member `a` is made without listing the others |
-| `class D extends Base { m() { return later; } }` with a wrong type for `m`, and in the file of `later` a missing name three functions further on | all errors | with several checkers the error about the missing name is lost in some runs | tsgo throws away an error that it finds while it writes the message of an error inside another message (`maxSerializationLevel`); so does the checker that checks the class before the other file |
+| `type Both = { [K in "a" \| "b"]: Q[K & keyof Q] }; type Q = Deep<Both> & A` in one file, `type Deep<T> = { [K in keyof T]?: T[K] }; interface A extends Readonly<Q> { a?: {} }` in another | TS2310 for `A` | also TS2615 for `Q[K & keyof Q]`, four times | the test whether `Q` is `never` stops at the first property that makes it so, and the others are asked for later, outside of the circle. Listing all of them is right, and costs 1.4% of the instructions in mui-docs |
+| `export const a = { t: text(a), b: a }` in one file, and `const x: "z" = a` in a file that this one imports, and which tsgo so checks first | TS2322 for `x`: who asks for `a` first gets `{ t: string; b: any }`, all others `any` | in some runs no TS2322 | a checker has taken the second file after the first one. A new checker for each file that comes before one with a circular declaration cured it, and started more than 160 of them in supabase-studio |
+| a circle over two files in which tsgo finds TS7022 for a variable or TS2456 for a type alias, depending on the file it checks first | one or the other | with 2 checkers, in most orders, lines of both | each checker finds the errors of its own order, and what one of them finds in a file that comes later is kept, as others may take the types from it without the error. `TSRS_SHARED_RESULTS=0` avoids it |
+| `export type T = { [k: string]: keyof T \| 1; x: 1 }; export declare const t: T` in one file, and `const one: 1 = t.x; const k: keyof T = "x"` in another | nothing | with 2 or more checkers TS2322: `keyof T` is `never` | the checker of the second file asks for the members of `T` first, and `keyof T` among them finds none yet. tsgo does the same if a checker has only the second file, but not with 1, 2 or 4. A conditional type in the place of `keyof T` gives the same |
+| `export function f() { return { p: missing } }` in a file where the message about another error needs the type of `f()` at its third level, and a call of `f` in a file that imports it | nothing about `missing`: the error is thrown away (`maxSerializationLevel`) | in some runs also TS2304 for `missing` | a checker has taken the importing file first and found the error there. A new checker for each file in which a later one has found an error cured it, and started more than 15 of them in webpack. If a file that is checked before the first one calls `f` too, tsgo prints the error with 1 or 2 checkers and not with 3 or 4 |

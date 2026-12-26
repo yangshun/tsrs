@@ -1,0 +1,4 @@
+loop.ts(9,5): error TS2322: Type 'State' is not assignable to type '"busy" | "idle"'.
+  Type '"done"' is not assignable to type '"busy" | "idle"'.
+loop.ts(21,14): error TS2322: Type '"busy" | "idle"' is not assignable to type 'never'.
+  Type '"busy"' is not assignable to type 'never'.

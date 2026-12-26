@@ -2752,7 +2752,8 @@ impl Checker {
                         if let Some(&cached) = self.context_free_types.get(&node) {
                             return cached;
                         }
-                        let return_type = self.get_return_type_from_body(node, check_mode);
+                        let return_type =
+                            self.for_kept_answer(|c| c.get_return_type_from_body(node, check_mode));
                         let return_only_signature = self.new_signature(
                             SignatureFlags::IsNonInferrable,
                             None,
