@@ -1375,8 +1375,8 @@ impl Checker {
     /// its links and the cache entry. It creates the property as before where a later creation could differ: while
     /// members are being resolved, for a constituent that is neither an object nor a primitive type, for a property
     /// whose type is not settled, and for an intersection of types that is not kept (or reports an error). It also does
-    /// when resolving the types has come back to the intersection and cached the property: Go's replaces that one, which
-    /// can have been made from a type that was `any` for the moment.
+    /// when resolving the types has read unfinished state (`FlowMemo::taints`), or has come back to the intersection and
+    /// cached the property: Go's replaces that one, which can have been made from a type that was `any` for the moment.
     fn intersection_property_reduces_to_never(&mut self, t: P<Type>, name: &'static str) -> bool {
         let d = t.as_intersection_type();
         let name = HashedName::new(name);
@@ -1385,11 +1385,14 @@ impl Checker {
         if prop.is_none() {
             let cached = cache.map_or(0, |cache| cache.len());
             let mut read = SmallVec::new();
-            if self.members_of_constituents_are_settled(t)
+            let taints = self.flow_memo.taints;
+            if self.members_resolving == 0
+                && self.members_of_constituents_are_settled(t)
                 && let Some(result) =
                     self.uncreated_intersection_property_reduces_to_never(t, name, &mut read)
                 && d.property_cache(true)
                     .is_none_or(|c| c.len() == cached || c.lookup_hashed(name).is_none())
+                && self.flow_memo.taints == taints
             {
                 return result;
             }

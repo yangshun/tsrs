@@ -1,0 +1,7 @@
+a.ts(4,54): error TS2355: A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.
+a.ts(4,64): error TS2322: Type 'T' is not assignable to type 'never'.
+  Type 'Partial<T> & Pick<{ a: any; }, "c"> & { c: { b: undefined; a: Q; c: never; } & { readonly [k: string]: undefined; }; }' is not assignable to type 'never'.
+a.ts(6,3): error TS2345: Argument of type '{}' is not assignable to parameter of type 'Partial<{}> & Pick<{ a: any; }, "c"> & { c: { b: undefined; a: Q; c: never; } & { readonly [k: string]: undefined; }; }'.
+  Property 'c' is missing in type '{}' but required in type 'Pick<{ a: any; }, "c">'.
+a.ts(8,33): error TS2344: Type '"c"' does not satisfy the constraint '"a"'.
+a.ts(9,21): error TS2339: Property 'b' does not exist on type 'Both'.
