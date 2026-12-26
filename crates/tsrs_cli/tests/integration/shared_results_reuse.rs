@@ -158,6 +158,15 @@ fn what_a_loop_keeps_from_an_unfinished_type_is_not_shared() {
     assert_errors_of_one_order("loop-asked-again");
 }
 
+/// `size` in scan.ts comes before the loop, and the labels that it refers to lead to it. tsgo prints no error in any order
+/// of the files. A checker that has taken the type of the labels for another file must look at what it has left out in
+/// them before it checks scan.ts.
+#[test]
+fn what_leads_to_a_loop_is_asked_for_before_it() {
+    let seeds: Vec<_> = (1..=20).map(Some).collect();
+    for_every_run("loop-asked-for-early", &seeds, |output, expected| assert_eq!(output, expected));
+}
+
 /// tsgo finds the circle at another declaration if it checks another file first. What a checker finds in a file that
 /// another one checks is not added to what that one finds.
 #[test]

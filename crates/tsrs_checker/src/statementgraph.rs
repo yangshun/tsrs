@@ -272,6 +272,21 @@ impl StatementGraph {
         asking
     }
 
+    /// What the check of `file` asks for, in the order of its statements.
+    pub(crate) fn get_questions_of(&self, file: P<SourceFile>) -> Option<Questions<'_>> {
+        let count = file.statements.nodes().len() as u32;
+        self.files.get(&file).map(|file| Questions {
+            graph: self,
+            file,
+            asked_by: FxHashMap::default(),
+            followed: FxHashSet::default(),
+            pending: Vec::new(),
+            next: file.first,
+            end: file.first + count,
+            first_loops: FxHashMap::default(),
+        })
+    }
+
     /// Whether what the statement of `node`, a part of `file`, refers to can lead back to it.
     pub(crate) fn is_circular(&self, file: P<SourceFile>, node: P<Node>) -> bool {
         self.get_node(file, node).is_some_and(|n| self.on_cycle[n as usize])
@@ -369,6 +384,89 @@ impl Reached {
             }
         }
         self.nodes.contains(&n)
+    }
+}
+
+/// What the check of a file asks for, and when, as far as it leads to a loop in the file (`StatementGraph::get_questions_of`).
+pub struct Questions<'a> {
+    graph: &'a StatementGraph,
+    file: &'a GraphFile,
+    /// By component: the first statement of the file that leads to it.
+    asked_by: FxHashMap<u32, u32>,
+    followed: FxHashSet<u32>,
+    /// What the statement before `next` leads to and has not been followed yet.
+    pending: Vec<u32>,
+    next: u32,
+    end: u32,
+    /// By component: the first loop of the file that it leads to.
+    first_loops: FxHashMap<u32, Option<u32>>,
+}
+
+impl Questions<'_> {
+    /// Whether the check asks for `node` before it comes to the first loop in the file that `node` can lead to.
+    pub(crate) fn come_before_loop(&mut self, node: u32) -> bool {
+        let component = self.graph.component[node as usize];
+        // It leads to each loop in its own component.
+        let (mut first, mut end) = (u32::MAX, u32::MAX);
+        for &at in &self.file.loops {
+            first = first.min(at);
+            if self.graph.component[at as usize] == component {
+                end = end.min(at);
+            }
+        }
+        let Some(asking) = self.get_first_asking(component, end) else {
+            return false;
+        };
+        asking < first
+            || self.get_first_loop(node, component).is_some_and(|first_loop| asking < first_loop)
+    }
+
+    /// The first statement before `end` that leads to `component`.
+    fn get_first_asking(&mut self, component: u32, end: u32) -> Option<u32> {
+        loop {
+            if let Some(&statement) = self.asked_by.get(&component) {
+                return Some(statement).filter(|&statement| statement < end);
+            }
+            if let Some(from) = self.pending.pop() {
+                for &to in &self.graph.edges[from as usize] {
+                    self.follow(to);
+                }
+            } else if self.next < self.end.min(end) {
+                self.next += 1;
+                self.follow(self.next - 1);
+                self.follow(self.graph.initializers + self.next - 1);
+            } else {
+                return None;
+            }
+        }
+    }
+
+    fn follow(&mut self, node: u32) {
+        if self.graph.leads_to_loop(node, self.file) && self.followed.insert(node) {
+            self.asked_by.entry(self.graph.component[node as usize]).or_insert(self.next - 1);
+            self.pending.push(node);
+        }
+    }
+
+    fn get_first_loop(&mut self, node: u32, component: u32) -> Option<u32> {
+        if let Some(&known) = self.first_loops.get(&component) {
+            return known;
+        }
+        let mut first: Option<u32> = None;
+        let mut seen = FxHashSet::from_iter([node]);
+        let mut pending = vec![node];
+        while let Some(from) = pending.pop() {
+            if self.file.loops.contains(&from) {
+                first = first.into_iter().chain([from]).min();
+            }
+            for &to in &self.graph.edges[from as usize] {
+                if self.graph.leads_to_loop(to, self.file) && seen.insert(to) {
+                    pending.push(to);
+                }
+            }
+        }
+        self.first_loops.insert(component, first);
+        first
     }
 }
 

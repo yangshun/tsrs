@@ -95,8 +95,8 @@ impl Checker {
     }
 
     /// Before the check of `file`: evaluates what was left out in it, and what was left out in other files of its import
-    /// circle and leads to a loop in it. What a file asked for that comes after this one, Go asks for after this check. If
-    /// that is in `file` itself and leads to a loop in it, the check evaluates it in its place.
+    /// circle and leads to a loop in it. What only a file asked for that comes after this one, Go asks for after this check.
+    /// If that is in `file` itself and leads to a loop in it, the check evaluates it in its place.
     pub(crate) fn check_postponed(&mut self, file: P<SourceFile>) {
         let circle = self.program.import_circle(file);
         let Some(mut postponed) = self.left_out.postponed.remove(&circle) else {
@@ -180,15 +180,22 @@ impl Checker {
         if graph.is_some_and(|g| !postponed.has_any_leading_to(g.get_number_of_loop(file))) {
             return Vec::new();
         }
-        let is_due = |entry: &Entry| {
-            entry.file != file
-                && !entry.asking.is_some_and(|asking| self.is_checked_before(file, asking))
-                && graph.is_none_or(|graph| {
-                    entry.statement.is_none_or(|statement| graph.leads_to_loop_in(statement, file))
-                })
+        let mut questions = graph.and_then(|graph| graph.get_questions_of(file));
+        let mut is_due = |entry: &Entry| {
+            if entry.file == file {
+                return false;
+            }
+            let (Some(graph), Some(statement)) = (graph, entry.statement) else {
+                return !entry.asking.is_some_and(|asking| self.is_checked_before(file, asking));
+            };
+            graph.leads_to_loop_in(statement, file)
+                && (!entry.asking.is_some_and(|asking| self.is_checked_before(file, asking))
+                    || questions.as_mut().is_some_and(|q| q.come_before_loop(statement)))
         };
         let entries = postponed.entries.iter().enumerate();
-        entries.filter_map(|(at, entry)| entry.as_ref().is_some_and(is_due).then_some(at)).collect()
+        entries
+            .filter_map(|(at, entry)| entry.as_ref().is_some_and(&mut is_due).then_some(at))
+            .collect()
     }
 
     /// Forgets the types of the expressions around `node`, a call whose arguments were left out, so that the check of its

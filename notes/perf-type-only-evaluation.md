@@ -124,10 +124,12 @@ of 40 runs with 2 checkers. Two of them were wrong at 53c59aa too, in 13 and 17 
 something generic are always added.
 
 A checker that has left something out in a circle and then gets one of its files evaluates first what leads to a loop in
-that file, in the order in which it was put off (`check_postponed`). What a file later in the program has asked for,
+that file, in the order in which it was put off (`check_postponed`). What only a file later in the program asks for,
 tsgo asks for after the check of this file: that waits, or is evaluated by the check in its place if it is in the file
-itself (`check_in_place`). What it has left out in other circles is followed by the imports of their files
-(`ReachedFiles`).
+itself (`check_in_place`). It does not wait if a statement of this file refers to it and comes before the loop
+(`Questions::come_before_loop`): the type that this statement gets is known by then, so nothing would ask for the rest
+before the loop. `testdata/loop-asked-for-early` had a false TS2367 because of that, in 1 of 100 runs with 4 checkers
+(53c59aa: 12). What a checker has left out in other circles is followed by the imports of their files (`ReachedFiles`).
 
 Only the pass that checks the types leaves something out. If something comes after it that needs the checkers
 (declarations, `--incremental`, emit), a replaced one is kept for the files that it has finished. Otherwise it is freed.
