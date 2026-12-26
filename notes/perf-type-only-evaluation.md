@@ -353,8 +353,11 @@ for it: between +0.1% (mikro-orm, t3code-server) and +0.6% (typeorm, webpack, mu
 ms for the graph can be seen (Compiler, Compiler-Unions).
 
 Programs can be built that lose more. With 1,000 small files in one circle a checker is replaced 36 times when 14 are
-running (0.049 s instead of 0.040). A chain of 3,000 calls in one expression takes 45% longer (0.162 s instead of 0.112,
-and 0.151 as in Go).
+running (0.049 s instead of 0.040). If each has a loop with two variables that are assigned from each other, and calls
+with its result in other files, that is 0.122 s instead of 0.102 (4 checkers: 0.105 instead of 0.085). With a circular
+constant in each file as well it takes twice the CPU time (14 checkers: 1.0 s instead of 0.5; 4: 0.33 instead of 0.24),
+because a checker that has met a circle does not share its results any more. A chain of 3,000 calls in one expression
+takes 45% longer (0.162 s instead of 0.112, and 0.151 as in Go).
 
 The first look at a call and the check of its arguments are now two steps, which costs something and saves nothing with
 one checker. Instructions, `--fast --singleThreaded`: t3code-server +0.84%, typeorm +0.55%, supabase-studio +0.32%, nuxt
