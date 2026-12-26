@@ -75,29 +75,36 @@ fn shadow_mode_rebuilds_the_computed_types() {
     assert_reused(Some("shadow"), "shadow checks equal");
 }
 
-/// Runs `testdata/<case>` the given number of times each with 2 and 4 checkers and passes on what it prints, and
-/// `expected.txt`.
-fn for_every_run(case: &str, runs: usize, check: impl Fn(&str, &str)) {
+/// Runs `testdata/<case>` with 2 and 4 checkers, once for each of `seeds`, and passes on what it prints, and
+/// `expected.txt`. The seed says which checker gets which file. Without one, a checker that has finished a file takes the
+/// next one.
+fn for_every_run(case: &str, seeds: &[Option<u32>], check: impl Fn(&str, &str)) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(case);
     let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
     for checkers in ["2", "4"] {
-        for _ in 0..runs {
+        for seed in seeds {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_tsrs"));
             cmd.current_dir(&dir).args(["-p", ".", "--pretty", "false", "--fast"]);
             cmd.args(["--checkers", checkers]).env_remove("TSRS_SHARED_RESULTS");
+            if let Some(seed) = seed {
+                cmd.args(["--checkerAssignment", &format!("random:{seed}")]);
+            }
             check(&String::from_utf8_lossy(&cmd.output().unwrap().stdout), &expected);
         }
     }
 }
 
 fn assert_expected_in_every_run(case: &str) {
-    for_every_run(case, 3, |output, expected| assert_eq!(output.trim_end(), expected.trim_end()));
+    for_every_run(case, &[None; 3], |output, expected| {
+        assert_eq!(output.trim_end(), expected.trim_end());
+    });
 }
 
 /// The errors in the files of `testdata/one-order-per-file/<case>` depend on which file is checked first, and that differs
 /// between runs. `expected.txt` has a paragraph for each text that tsgo prints for one of the files, in any order of them.
 fn assert_errors_of_one_order(case: &str) {
-    for_every_run(&format!("one-order-per-file/{case}"), 10, |output, expected| {
+    let seeds: Vec<_> = (1..=8).map(Some).chain([None; 6]).collect();
+    for_every_run(&format!("one-order-per-file/{case}"), &seeds, |output, expected| {
         let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
         for line in output.lines() {
             let file = line.split('(').next().unwrap();
@@ -156,4 +163,18 @@ fn what_a_loop_keeps_from_an_unfinished_type_is_not_shared() {
 #[test]
 fn a_circle_is_reported_as_one_checker_finds_it() {
     assert_errors_of_one_order("circle-in-two-orders");
+}
+
+/// The checker of use.ts finds a circle around the function in widget.ts, and that of widget.ts finds none. So what the first
+/// one reports about the function does not belong to the errors of the second one.
+#[test]
+fn an_error_about_a_function_comes_with_the_others_of_its_order() {
+    assert_errors_of_one_order("function-in-two-orders");
+}
+
+/// The checker of names.ts makes the instance of `Copy` whose type parameter is circular. That of types.ts does not, but
+/// if it finds other errors, that one does not belong to them.
+#[test]
+fn an_error_about_an_instance_comes_with_the_others_of_its_order() {
+    assert_errors_of_one_order("instance-in-two-orders");
 }

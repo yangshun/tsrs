@@ -85,7 +85,7 @@ pub struct LeftOut {
 /// too large, the type that `await` gives for a union, or a module that the compiled code imports. (So are errors about
 /// types that are too deep or too complex. But they depend on more, and to replace a checker for one costs more than it is
 /// worth: docs/USAGE.md, "Side effects".)
-pub fn is_reported_where_first_asked(error: P<Diagnostic>) -> bool {
+fn is_reported_where_first_asked(error: P<Diagnostic>) -> bool {
     use tsrs_diagnostics as diagnostics;
     [
         &diagnostics::INSTANTIATIONS_OF_TYPE_0_APPEAR_INFINITELY_CIRCULAR,

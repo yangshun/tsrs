@@ -108,6 +108,7 @@ pub use nodebuilder_types::*;
 pub use printer_types::*;
 pub use program::*;
 pub use relater_types::*;
+pub use sharedresults::CrossFileDiagnostic;
 pub use types::*;
 pub use utilities_types::*;
 

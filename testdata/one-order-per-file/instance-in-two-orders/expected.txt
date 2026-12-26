@@ -1,0 +1,7 @@
+first.ts(2,14): error TS2322: Type 'Missing' is not assignable to type 'never'.
+first.ts(2,44): error TS2304: Cannot find name 'Missing'.
+
+names.ts(2,13): error TS2456: Type alias 'Name' circularly references itself.
+
+types.ts(3,31): error TS2313: Type parameter 'K' has a circular constraint.
+types.ts(6,3): error TS2502: 'y' is referenced directly or indirectly in its own type annotation.

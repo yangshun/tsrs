@@ -99,6 +99,16 @@ impl Drop for Guard {
     }
 }
 
+/// An error that a checker found in a later file than the one it was checking.
+pub struct CrossFileDiagnostic {
+    pub diagnostic: P<Diagnostic>,
+    /// The position of the file that it was checking.
+    pub checking: u32,
+    /// Whether the checker had met a circle, a loop or a limit (`Track::spoiled`). Then it can have found the error because
+    /// of the order in which it asked, and the file's own checker finds others.
+    pub depends_on_order: bool,
+}
+
 /// A checker's bookkeeping for the store, behind one pointer so that the checker grows by little while the prototype is
 /// off. `events`, `reentry_min` and `loop_serial` are written at the flow memo's taint sites in every mode.
 pub struct Track {
@@ -124,7 +134,7 @@ pub struct Track {
     spoiled: bool,
     /// The diagnostics this checker added to a later file than the one it was checking (sharing on;
     /// `Checker::add_diagnostic_while_sharing`).
-    cross_file: Vec<P<Diagnostic>>,
+    cross_file: Vec<CrossFileDiagnostic>,
     /// Files with a report we cannot forward. Publication resumes once all are collected.
     earlier_files: Vec<P<SourceFile>>,
     /// The files that the checkers which this one replaces have finished (`Checker::take_over_from`).
@@ -287,24 +297,16 @@ pub const HALF_BUILT_TABLE: u16 = 256;
 const LIMIT_ERRORS: [i32; 9] = [2321, 2563, 2589, 2590, 2799, 2800, 2859, 5114, 5115];
 const HISTORY_FLOW_LIMITS: u16 = 8 | 32;
 
-/// Whether the check of a file can miss `error` in it, because nothing in the file asks for what it is about: the type that
-/// a function returns, or an instance of something generic.
-fn can_be_missed_by_own_check(error: P<Diagnostic>) -> bool {
+/// Whether `error` is about the `Promise` that an async function returns. The function's file does not ask for it if the
+/// function has no `return`.
+fn is_about_returned_promise(error: P<Diagnostic>) -> bool {
     use tsrs_diagnostics as diagnostics;
-    let of_functions_and_instances = [
+    [
         &diagnostics::AN_ASYNC_FUNCTION_OR_METHOD_IN_ES5_REQUIRES_THE_PROMISE_CONSTRUCTOR_MAKE_SURE_YOU_HAVE_A_DECLARATION_FOR_THE_PROMISE_CONSTRUCTOR_OR_INCLUDE_ES2015_IN_YOUR_LIB_OPTION,
         &diagnostics::AN_ASYNC_FUNCTION_OR_METHOD_MUST_RETURN_A_PROMISE_MAKE_SURE_YOU_HAVE_A_DECLARATION_FOR_PROMISE_OR_INCLUDE_ES2015_IN_YOUR_LIB_OPTION,
-        &diagnostics::FUNCTION_EXPRESSION_WHICH_LACKS_RETURN_TYPE_ANNOTATION_IMPLICITLY_HAS_AN_0_RETURN_TYPE,
-        &diagnostics::FUNCTION_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS,
-        &diagnostics::OBJECT_LITERAL_S_PROPERTY_0_IMPLICITLY_HAS_AN_1_TYPE,
-        &diagnostics::RETURN_TYPE_ANNOTATION_CIRCULARLY_REFERENCES_ITSELF,
-        &diagnostics::TYPE_PARAMETER_0_HAS_A_CIRCULAR_CONSTRAINT,
-        &diagnostics::X_0_IMPLICITLY_HAS_RETURN_TYPE_ANY_BECAUSE_IT_DOES_NOT_HAVE_A_RETURN_TYPE_ANNOTATION_AND_IS_REFERENCED_DIRECTLY_OR_INDIRECTLY_IN_ONE_OF_ITS_RETURN_EXPRESSIONS,
-        &diagnostics::X_0_WHICH_LACKS_RETURN_TYPE_ANNOTATION_IMPLICITLY_HAS_AN_1_RETURN_TYPE,
-    ];
-    of_functions_and_instances.iter().any(|message| message.code() == error.code())
-        || LIMIT_ERRORS.contains(&error.code())
-        || crate::typeonly::is_reported_where_first_asked(error)
+    ]
+    .iter()
+    .any(|message| message.code() == error.code())
 }
 
 static IMPORTED: AtomicU64 = AtomicU64::new(0);
@@ -726,8 +728,8 @@ impl Checker {
     /// report them. Don't publish from this checker until those files have been collected.
     ///
     /// A checker that publishes nothing more hides nothing from the others. What it finds in another file can come from
-    /// another order of questions than what the file's own checker finds, and Go prints one or the other. So then keep
-    /// only the reports that the file's own checker can miss, for they must not depend on how the files are split.
+    /// another order of questions than what the file's own checker finds, and Go prints one or the other. So then the
+    /// file only gets the report if its own checker has none (`CrossFileDiagnostic::depends_on_order`).
     #[inline(never)]
     pub(crate) fn add_diagnostic_while_sharing(
         &mut self,
@@ -735,6 +737,9 @@ impl Checker {
     ) -> P<Diagnostic> {
         let count = self.diagnostics.count();
         let added = self.diagnostics.add(diagnostic);
+        if LIMIT_ERRORS.contains(&added.code()) {
+            self.shared_track.spoiled = true;
+        }
         if self.diagnostics.count() != count
             && let Some(file) = added.file()
             && self.checking_file != Some(file)
@@ -742,16 +747,22 @@ impl Checker {
             && let Some((target, collected)) = self.program.diagnostics_slot(file)
         {
             let checking = self.checking_file.and_then(|f| self.program.diagnostics_slot(f));
-            if checking.is_some_and(|(position, _)| position < target) {
+            if let Some((checking, _)) = checking
+                && checking < target
+            {
                 // Don't re-open a file this same checker, or one it replaces, already finished in a reordered pass.
                 if !self
                     .source_file_links
                     .try_get(file)
                     .is_some_and(|links| links.type_checked.get())
                     && !self.shared_track.finished_before.contains(&file)
-                    && (!self.shared_track.spoiled || can_be_missed_by_own_check(added))
                 {
-                    self.shared_track.cross_file.push(added);
+                    self.shared_track.cross_file.push(CrossFileDiagnostic {
+                        diagnostic: added,
+                        checking,
+                        depends_on_order: self.shared_track.spoiled
+                            && !is_about_returned_promise(added),
+                    });
                 }
             } else if !collected
                 && !self.shared_track.earlier_files.contains(&file)
@@ -759,9 +770,6 @@ impl Checker {
             {
                 self.shared_track.earlier_files.push(file);
             }
-        }
-        if LIMIT_ERRORS.contains(&added.code()) {
-            self.shared_track.spoiled = true;
         }
         added
     }
@@ -789,7 +797,7 @@ impl Checker {
     }
 
     /// Take the reports saved by `add_diagnostic_while_sharing` for later files in program order.
-    pub fn take_cross_file_diagnostics(&mut self) -> Vec<P<Diagnostic>> {
+    pub fn take_cross_file_diagnostics(&mut self) -> Vec<CrossFileDiagnostic> {
         std::mem::take(&mut self.shared_track.cross_file)
     }
 

@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use rustc_hash::FxHashMap;
 use tsrs_ast::{self as ast, Diagnostic, SourceFile};
+use tsrs_checker::CrossFileDiagnostic;
 use tsrs_core::P;
 
 use crate::program::{Program, sort_and_deduplicate_diagnostics};
@@ -377,7 +378,7 @@ pub struct RetiredCheckers {
     global_diagnostics: Vec<P<Diagnostic>>,
     /// What each retired checker reported in later files than the one it was checking
     /// (`take_cross_file_diagnostics`).
-    cross_file_diagnostics: Vec<P<Diagnostic>>,
+    cross_file_diagnostics: Vec<Vec<CrossFileDiagnostic>>,
     pub(crate) symbol_count: u64,
     pub(crate) type_count: u64,
     pub(crate) instantiation_count: u64,
@@ -1075,15 +1076,16 @@ impl CheckerPoolImpl {
         sort_and_deduplicate_diagnostics(&all)
     }
 
-    /// Drain diagnostics from retired and live checkers after all workers have joined.
-    pub(crate) fn take_cross_file_diagnostics(&self) -> Vec<P<Diagnostic>> {
+    /// Drain diagnostics from retired and live checkers after all workers have joined: a list for each checker.
+    pub(crate) fn take_cross_file_diagnostics(&self) -> Vec<Vec<CrossFileDiagnostic>> {
         let Some(state) = self.state.get() else {
             return Vec::new();
         };
         let mut all = std::mem::take(&mut state.retired.lock().unwrap().cross_file_diagnostics);
         for slot in (0..state.slot_count()).map(|i| state.slot(i)) {
-            all.extend(slot.0.lock().unwrap().take_cross_file_diagnostics());
+            all.push(slot.0.lock().unwrap().take_cross_file_diagnostics());
         }
+        all.retain(|found| !found.is_empty());
         all
     }
 
@@ -1575,7 +1577,7 @@ impl CheckerPoolImpl {
             let mut retired = state.retired.lock().unwrap();
             retired.count += 1;
             retired.global_diagnostics.extend(globals);
-            retired.cross_file_diagnostics.extend(cross_file);
+            retired.cross_file_diagnostics.push(cross_file);
             retired.symbol_count += u64::from(old.checker.symbol_count);
             retired.type_count += u64::from(old.checker.type_count);
             retired.instantiation_count += u64::from(old.checker.total_instantiation_count);

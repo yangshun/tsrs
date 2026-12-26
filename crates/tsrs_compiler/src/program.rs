@@ -10,6 +10,7 @@ use tsrs_ast::{
     NodeFactory, SourceFile, SourceFileMetaData, compare_diagnostics, equal_diagnostics,
     equal_diagnostics_no_related_info, new_compiler_diagnostic, new_diagnostic,
 };
+use tsrs_checker::CrossFileDiagnostic;
 use tsrs_checker::statementgraph::StatementGraph;
 use tsrs_core::context::ContextError;
 use tsrs_core::tspath::{self, ComparePathsOptions, Path};
@@ -3196,24 +3197,9 @@ impl Program {
         if results.iter().any(|(raw, _)| *raw)
             && let Some(pool) = pool
         {
-            let mut other = pool.take_cross_file_diagnostics();
-            if !other.is_empty() && !ctx.is_canceled() {
-                // Keep one report of an error, preferring the file's own checker. Merging different
-                // copies can attach notes no single checker reported. A type in the message can be
-                // another one for each checker, depending on what they asked for first.
-                other.sort_by(|a, b| compare_diagnostics(*a, *b));
-                let is_same_error =
-                    |a: P<Diagnostic>, b: P<Diagnostic>| a.code() == b.code() && a.pos() == b.pos();
-                let index: FxHashMap<_, _> =
-                    files.iter().enumerate().map(|(i, &f)| (f, i)).collect();
-                for d in other {
-                    if let Some(&i) = d.file().as_ref().and_then(|file| index.get(file))
-                        && let (true, own) = &mut results[i]
-                        && !own.iter().any(|&o| is_same_error(o, d))
-                    {
-                        own.push(d);
-                    }
-                }
+            let found = pool.take_cross_file_diagnostics();
+            if !found.is_empty() && !ctx.is_canceled() {
+                add_cross_file_diagnostics(files, &mut results, &found);
             }
         }
         results
@@ -4530,5 +4516,44 @@ impl tsoptions::outputpaths::OutputPathsHost for Program {
 
     fn use_case_sensitive_file_names(&self) -> bool {
         Program::use_case_sensitive_file_names(self)
+    }
+}
+
+/// Adds to the diagnostics of each file (`results`, with whether they are raw) what other checkers have found in it while
+/// they checked an earlier file. `found` has a list for each checker.
+fn add_cross_file_diagnostics(
+    files: &[P<SourceFile>],
+    results: &mut [(bool, Vec<P<Diagnostic>>)],
+    found: &[Vec<CrossFileDiagnostic>],
+) {
+    let index: FxHashMap<_, _> = files.iter().enumerate().map(|(i, &f)| (f, i)).collect();
+    let found = found.iter().enumerate().flat_map(|(checker, list)| {
+        list.iter().filter_map({
+            let index = &index;
+            move |f| Some((*index.get(&f.diagnostic.file()?)?, f.checking, checker, f))
+        })
+    });
+    let (mut of_one_order, mut others): (Vec<_>, Vec<_>) =
+        found.filter(|&(i, ..)| results[i].0).partition(|(.., f)| f.depends_on_order);
+
+    // Keep one report of an error, preferring the file's own checker. Merging different copies can attach notes no single
+    // checker reported. A type in the message can be another one for each checker, depending on what they asked for first.
+    others.sort_by(|(.., a), (.., b)| compare_diagnostics(a.diagnostic, b.diagnostic));
+    for (i, .., CrossFileDiagnostic { diagnostic, .. }) in others {
+        let own = &mut results[i].1;
+        if !own.iter().any(|o| o.code() == diagnostic.code() && o.pos() == diagnostic.pos()) {
+            own.push(*diagnostic);
+        }
+    }
+
+    // Go prints the errors of one order, so those of another checker only if there are no others: of the one that checked
+    // the first file in the program.
+    of_one_order.sort_by_key(|&(i, checking, checker, _)| (i, checking, checker));
+    for in_file in of_one_order.chunk_by(|a, b| a.0 == b.0) {
+        let (i, _, first, _) = in_file[0];
+        if results[i].1.is_empty() {
+            let of_first = in_file.iter().filter(|&&(_, _, checker, _)| checker == first);
+            results[i].1.extend(of_first.map(|(.., f)| f.diagnostic));
+        }
     }
 }

@@ -112,13 +112,16 @@ that file (`add_diagnostic_while_sharing`), and appears in every run, whoever ta
 finds other errors, since it asks in another order, the file must not get both. So:
 
 - an error is not added if there is one with the same code at the same place. The types in the message can differ;
-- a checker that publishes nothing more only adds the errors that the file's own checker can miss, as nothing in the file
-  asks for what they are about: a returned type, an instance of something generic, a limit. All others that one finds
-  itself, if they exist in its order;
+- a checker that has met a circle, a loop or a limit can have found an error because of its order. A file gets such
+  errors only if its own checker finds none at all, and then those of one checker (`CrossFileDiagnostic`). To drop them
+  would be right too, but a program could then have errors in one run and none in the next. Always added are the errors
+  about the `Promise` that an async function returns, as nothing in its file asks for that if it has no `return`;
 - a new checker knows which files the one before it has finished, and adds nothing to them.
 
-Before that, each of the three programs in `testdata/one-order-per-file` had errors that tsgo does not print together, in 19
-to 40 of 40 runs with 2 checkers. Two of them were wrong at 53c59aa too, in 13 and 17 of 40 runs with 4 checkers.
+Before that, three of the programs in `testdata/one-order-per-file` had errors that tsgo does not print together, in 19 to 40
+of 40 runs with 2 checkers. Two of them were wrong at 53c59aa too, in 13 and 17 of 40 runs with 4 checkers. The other two,
+`function-in-two-orders` and `instance-in-two-orders`, go wrong if errors about returned types or about instances of
+something generic are always added.
 
 A checker that has left something out in a circle and then gets one of its files evaluates first what leads to a loop in
 that file, in the order in which it was put off (`check_postponed`). What a file later in the program has asked for,

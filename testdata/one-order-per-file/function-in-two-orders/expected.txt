@@ -1,0 +1,12 @@
+widget.ts(4,3): error TS7022: 'size' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+widget.ts(4,15): error TS7024: Function implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.
+widget.ts(5,11): error TS2502: 'own' is referenced directly or indirectly in its own type annotation.
+widget.ts(6,12): error TS2615: Type of property 'size' circularly references itself in mapped type '{ size: any; }'.
+widget.ts(10,13): error TS2456: Type alias 'Options' circularly references itself.
+widget.ts(10,49): error TS2536: Type 'K' cannot be used to index type 'Sized<Widget[K]>'.
+
+widget.ts(10,49): error TS2536: Type 'K' cannot be used to index type 'Sized<Widget[K]>'.
+
+use.ts(2,14): error TS2322: Type '() => any' is not assignable to type '1'.
+
+use.ts(2,14): error TS2322: Type '() => Options' is not assignable to type '1'.
